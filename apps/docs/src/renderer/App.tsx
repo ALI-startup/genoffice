@@ -125,6 +125,7 @@ import {
 import {
   buildDocBytes,
   downloadDocument as downloadDocumentImpl,
+  downloadText,
   exportPdf as exportPdfImpl,
   exportHwpx as exportHwpxImpl,
   loadFile as loadFileImpl,
@@ -1394,6 +1395,20 @@ export function App() {
   /** The host's print flow, or null where the renderer does not drive one. */
   const printPort = docsPlatform().print
   const printPages = useCallback(() => void printPort?.print(), [printPort])
+  /** The File menu's Download formats on a host that hands out downloads; PDF goes through print. */
+  const downloads = useMemo(
+    () =>
+      canDownload
+        ? [
+            { label: 'DOCX', run: downloadDoc },
+            ...(canExportHwpx ? [{ label: 'HWPX', run: exportHwpx }] : []),
+            ...(printPort ? [{ label: 'PDF', run: printPages }] : []),
+            { label: 'HTML', run: () => downloadText(fileCtxRef.current, 'html') },
+            { label: 'TEXT', run: () => downloadText(fileCtxRef.current, 'txt') },
+          ]
+        : null,
+    [canDownload, canExportHwpx, printPort, downloadDoc, exportHwpx, printPages],
+  )
   /** `@page` rules matching the document's section paper sizes. */
   const printCss = useMemo(
     () =>
@@ -2701,6 +2716,16 @@ export function App() {
             : null
         }
         onDownload={canDownload ? ribbonActions.onDownload : null}
+        downloads={downloads}
+        hostTabs={
+          docsPlatform().window.requestHostAction !== null
+            ? ['Extensions', 'Code'].map((label) => ({
+                label,
+                run: ({ left, top, width, height }) =>
+                  docsPlatform().window.requestHostAction?.(label.toLowerCase(), { left, top, width, height }),
+              }))
+            : null
+        }
       />
 
       <div className={`workspace ${darkCanvas ? 'workspace-dark' : ''}`}>

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
@@ -127,6 +127,13 @@ interface RibbonProps {
   onExportHwpx?: (() => void) | null
   /** Turn the document into a template, or null on a host without templates. */
   onCreateTemplate?: (() => void) | null
+  /** Download formats shown under one Download item; replaces onDownload/onExportHwpx when given. */
+  downloads?: Array<{ label: string; run: () => void }> | null
+  /** Host-owned menus shown as tabs after Home, each opened at its tab's box; null on a host without any. */
+  hostTabs?: Array<{
+    label: string
+    run: (rect: { left: number; top: number; width: number; height: number }) => void
+  }> | null
   /**
    * Download the document as `.docx`, or `null` on a host whose Save As already writes a real file.
    */
@@ -513,6 +520,8 @@ function RibbonInner({
   onSaveAs,
   onExportHwpx,
   onCreateTemplate,
+  downloads,
+  hostTabs,
   onDownload,
   nativeChrome,
   section,
@@ -1148,27 +1157,53 @@ function RibbonInner({
                 >
                   {t('ribbonSaveAs')} <span className="file-menu-key">Ctrl+Shift+S</span>
                 </button>
-                {onDownload && (
-                  <button
-                    disabled={!hasDoc}
-                    onClick={() => {
-                      setDropdown(null)
-                      onDownload()
-                    }}
-                  >
-                    {t('ribbonDownload')}
-                  </button>
-                )}
-                {onExportHwpx && (
-                  <button
-                    disabled={!hasDoc}
-                    onClick={() => {
-                      setDropdown(null)
-                      onExportHwpx()
-                    }}
-                  >
-                    {t('ribbonExportHwpx')}
-                  </button>
+                {downloads ? (
+                  <div className="file-submenu-wrap">
+                    <button disabled={!hasDoc}>
+                      {/* English only, like the host's other one-off labels. */}
+                      Download <span className="file-menu-key">▸</span>
+                    </button>
+                    {hasDoc && (
+                      <div className="file-menu file-submenu">
+                        {downloads.map((d) => (
+                          <button
+                            key={d.label}
+                            onClick={() => {
+                              setDropdown(null)
+                              d.run()
+                            }}
+                          >
+                            {d.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {onDownload && (
+                      <button
+                        disabled={!hasDoc}
+                        onClick={() => {
+                          setDropdown(null)
+                          onDownload()
+                        }}
+                      >
+                        {t('ribbonDownload')}
+                      </button>
+                    )}
+                    {onExportHwpx && (
+                      <button
+                        disabled={!hasDoc}
+                        onClick={() => {
+                          setDropdown(null)
+                          onExportHwpx()
+                        }}
+                      >
+                        {t('ribbonExportHwpx')}
+                      </button>
+                    )}
+                  </>
                 )}
                 {onCreateTemplate && (
                   <button
@@ -1188,17 +1223,32 @@ function RibbonInner({
         )}
         {quickActions}
         {TABS.filter((tabName) => tabName !== 'file').map((tabName) => (
-          <button
-            key={tabName}
-            className={`ribbon-tab ${tab === tabName ? 'active' : ''}`}
-            onClick={() => {
-              lastRegularTab.current = tabName
-              setTab(tabName)
-              setDropdown(null)
-            }}
-          >
-            {t(TAB_LABEL_KEYS[tabName])}
-          </button>
+          <Fragment key={tabName}>
+            <button
+              className={`ribbon-tab ${tab === tabName ? 'active' : ''}`}
+              onClick={() => {
+                lastRegularTab.current = tabName
+                setTab(tabName)
+                setDropdown(null)
+              }}
+            >
+              {t(TAB_LABEL_KEYS[tabName])}
+            </button>
+            {/* The host's own menus sit after Home; they open host UI rather than a tab. */}
+            {tabName === 'home' &&
+              hostTabs?.map((hostTab) => (
+                <button
+                  key={hostTab.label}
+                  className="ribbon-tab"
+                  onClick={(e) => {
+                    setDropdown(null)
+                    hostTab.run(e.currentTarget.getBoundingClientRect())
+                  }}
+                >
+                  {hostTab.label}
+                </button>
+              ))}
+          </Fragment>
         ))}
         {/* contextual tabs render as plain tabs appended to the row, like current Word */}
         {inTable &&

@@ -35,8 +35,11 @@ export interface FrameChildLink {
   notifyDocumentChanged(): void
   /** Ask the shell to give this frame the whole window, or hand it back. */
   requestExpand(): void
-  /** Tell the shell the user picked a menu item it owns. */
-  requestHostAction(action: string): void
+  /** Tell the shell the user picked a menu item it owns; `rect` lets it anchor its UI to the item. */
+  requestHostAction(
+    action: string,
+    rect?: { left: number; top: number; width: number; height: number },
+  ): void
   /** Tell the shell the user picked an AI action from the selection menu. */
   requestSelectionAction(
     action: string,
@@ -178,8 +181,11 @@ export function createFrameChildLink(
     requestExpand(): void {
       post({ protocol: FRAME_PROTOCOL, kind: 'expand-request', frameId })
     },
-    requestHostAction(action: string): void {
-      post({ protocol: FRAME_PROTOCOL, kind: 'host-action', frameId, action })
+    requestHostAction(
+      action: string,
+      rect?: { left: number; top: number; width: number; height: number },
+    ): void {
+      post({ protocol: FRAME_PROTOCOL, kind: 'host-action', frameId, action, ...(rect ? { rect } : {}) })
     },
     requestSelectionAction(
       action: string,

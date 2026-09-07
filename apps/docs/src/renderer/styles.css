@@ -244,6 +244,21 @@ button {
   font-size: 12px;
 }
 
+/* Download's formats fly out to the right while the pointer is on the item. */
+.file-submenu-wrap {
+  position: relative;
+}
+
+.file-submenu {
+  display: none;
+  top: -5px;
+  left: 100%;
+}
+
+.file-submenu-wrap:hover .file-submenu {
+  display: block;
+}
+
 .ribbon-tabs-spacer {
   flex: 1;
 }

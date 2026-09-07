@@ -184,7 +184,9 @@ export type DocsWindowPort = Pick<WindowPort, 'onCloseSaveRequest' | 'reportClos
    * Hand the host a menu item it owns, such as `create-template`. Null when there
    * is no host — the item is then not offered.
    */
-  requestHostAction: ((action: string) => void) | null
+  requestHostAction:
+    | ((action: string, rect?: { left: number; top: number; width: number; height: number }) => void)
+    | null
   /**
    * Hand the host an AI action picked from the frame's selection menu. The host
    * runs the generation and applies the result via `host:apply_at_selection`.

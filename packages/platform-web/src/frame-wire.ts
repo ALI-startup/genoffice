@@ -91,6 +91,8 @@ export type FrameToShellMessage =
       kind: 'host-action'
       frameId: string
       action: string
+      /** The item's box in frame-viewport coordinates, when the host should anchor its UI to it. */
+      rect?: { left: number; top: number; width: number; height: number }
     }
   | {
       protocol: typeof FRAME_PROTOCOL
@@ -149,9 +151,19 @@ export function parseFrameToShell(
       return { protocol: FRAME_PROTOCOL, kind: 'document-changed', frameId: data.frameId }
     case 'expand-request':
       return { protocol: FRAME_PROTOCOL, kind: 'expand-request', frameId: data.frameId }
-    case 'host-action':
+    case 'host-action': {
       if (!isNonEmptyString(data.action)) return null
-      return { protocol: FRAME_PROTOCOL, kind: 'host-action', frameId: data.frameId, action: data.action }
+      const rect = data.rect as Record<string, unknown> | undefined
+      const box =
+        isRecord(rect) &&
+        typeof rect.left === 'number' &&
+        typeof rect.top === 'number' &&
+        typeof rect.width === 'number' &&
+        typeof rect.height === 'number'
+          ? { rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height } }
+          : {}
+      return { protocol: FRAME_PROTOCOL, kind: 'host-action', frameId: data.frameId, action: data.action, ...box }
+    }
     case 'selection-action': {
       if (!isNonEmptyString(data.action) || typeof data.text !== 'string') return null
       const rect = data.rect as Record<string, unknown> | undefined
