@@ -2695,6 +2695,11 @@ export function App() {
         nativeChrome={docsPlatform().window.nativeChrome}
         // Null on a host with no converter, so the item is hidden rather than offered and broken.
         onExportHwpx={canExportHwpx ? ribbonActions.onExportHwpx : null}
+        onCreateTemplate={
+          docsPlatform().window.requestHostAction !== null
+            ? () => docsPlatform().window.requestHostAction?.('create-template')
+            : null
+        }
         onDownload={canDownload ? ribbonActions.onDownload : null}
       />
 

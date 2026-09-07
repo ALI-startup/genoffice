@@ -365,6 +365,7 @@ export function createWebDocsWindowPort(
     onToolCall: frame !== null ? (run) => frame.onToolCall(run) : null,
     notifyDocumentChanged: frame !== null ? () => frame.notifyDocumentChanged() : null,
     requestExpand: frame !== null ? () => frame.requestExpand() : null,
+    requestHostAction: frame !== null ? (action) => frame.requestHostAction(action) : null,
     requestSelectionAction:
       frame !== null
         ? (action, text, rect, instruction) =>

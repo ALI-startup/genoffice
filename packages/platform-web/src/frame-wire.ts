@@ -87,6 +87,13 @@ export type FrameToShellMessage =
     }
   | {
       protocol: typeof FRAME_PROTOCOL
+      /** The user picked a menu item the host owns (e.g. `create-template`). Fire-and-forget. */
+      kind: 'host-action'
+      frameId: string
+      action: string
+    }
+  | {
+      protocol: typeof FRAME_PROTOCOL
       /**
        * The user picked an AI action from the frame's selection menu. The frame
        * remembers which range was selected; the host runs the generation and
@@ -142,6 +149,9 @@ export function parseFrameToShell(
       return { protocol: FRAME_PROTOCOL, kind: 'document-changed', frameId: data.frameId }
     case 'expand-request':
       return { protocol: FRAME_PROTOCOL, kind: 'expand-request', frameId: data.frameId }
+    case 'host-action':
+      if (!isNonEmptyString(data.action)) return null
+      return { protocol: FRAME_PROTOCOL, kind: 'host-action', frameId: data.frameId, action: data.action }
     case 'selection-action': {
       if (!isNonEmptyString(data.action) || typeof data.text !== 'string') return null
       const rect = data.rect as Record<string, unknown> | undefined

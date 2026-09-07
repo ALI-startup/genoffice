@@ -125,6 +125,8 @@ interface RibbonProps {
   onSaveAs: () => void
   /** Export the document as .hwpx, or null on a host that cannot convert. */
   onExportHwpx?: (() => void) | null
+  /** Turn the document into a template, or null on a host without templates. */
+  onCreateTemplate?: (() => void) | null
   /**
    * Download the document as `.docx`, or `null` on a host whose Save As already writes a real file.
    */
@@ -510,6 +512,7 @@ function RibbonInner({
   onSave,
   onSaveAs,
   onExportHwpx,
+  onCreateTemplate,
   onDownload,
   nativeChrome,
   section,
@@ -1165,6 +1168,18 @@ function RibbonInner({
                     }}
                   >
                     {t('ribbonExportHwpx')}
+                  </button>
+                )}
+                {onCreateTemplate && (
+                  <button
+                    disabled={!hasDoc}
+                    onClick={() => {
+                      setDropdown(null)
+                      onCreateTemplate()
+                    }}
+                  >
+                    {/* English only, like the host's other one-off labels. */}
+                    Create Template…
                   </button>
                 )}
               </div>
