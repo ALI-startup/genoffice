@@ -163,6 +163,23 @@ describe('normalizeHwpxHtml', () => {
       const { html } = normalizeHwpxHtml(input, [body()])
       expect(html).toBe('<table><tbody><tr><td><p>a</p></td><td><p>b</p></td></tr></tbody></table>')
     })
+
+    it('keeps merged cells, column widths and a nested table', () => {
+      const input =
+        '<table class="hwpx-table"><colgroup><col style="width:100.00pt"><col style="width:50.00pt"></colgroup><tbody>' +
+        '<tr><td colspan="2" style="x"><p>wide</p></td></tr>' +
+        '<tr><td rowspan="2"><p>tall</p></td><td><p><span><table><tbody><tr><td><p>in</p></td></tr></tbody></table></span></p></td></tr>' +
+        '<tr><td><p>b</p></td></tr>' +
+        '</tbody></table>'
+      const { html } = normalizeHwpxHtml(input, [body()])
+      expect(html).toBe(
+        '<table><colgroup><col style="width:100.00pt"><col style="width:50.00pt"></colgroup><tbody>' +
+          '<tr><td colspan="2"><p>wide</p></td></tr>' +
+          '<tr><td rowspan="2"><p>tall</p></td><td><table><tbody><tr><td><p>in</p></td></tr></tbody></table></td></tr>' +
+          '<tr><td><p>b</p></td></tr>' +
+          '</tbody></table>',
+      )
+    })
   })
 
   describe('positional safety', () => {

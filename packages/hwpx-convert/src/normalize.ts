@@ -128,6 +128,7 @@ function inlineHtml(node: Element, state: InlineState): string {
       out += '<br>'
       continue
     }
+    if (tag === 'table') continue // emitted by cellHtml, not flattened into text
     if (tag === 'img') {
       const src = child.attribs?.src ?? ''
       if (src.startsWith('data:image/')) state.images.push(src)
@@ -156,7 +157,7 @@ function inlineHtml(node: Element, state: InlineState): string {
   return out
 }
 
-/** Cell content: one `<p>` per source paragraph, which the editor's table parser splits on. */
+/** Cell content: one `<p>` per source paragraph, which the editor's table parser splits on, then any nested tables. */
 function cellHtml(cell: Element, state: InlineState): string {
   const paras: string[] = []
   for (const child of cell.children as ChildNode[]) {
@@ -168,38 +169,57 @@ function cellHtml(cell: Element, state: InlineState): string {
   // Cells whose content is not wrapped in paragraphs fall back to the whole cell.
   if (paras.length === 0) {
     const inner = inlineHtml(cell, state)
-    return inner.trim() ? `<p>${inner}</p>` : ''
+    if (inner.trim()) paras.push(inner)
   }
-  return paras.map((p) => `<p>${p}</p>`).join('')
+  const nested: string[] = []
+  const findTables = (node: Element): void => {
+    for (const child of node.children as ChildNode[]) {
+      if (!isTag(child)) continue
+      if (child.name.toLowerCase() === 'table') nested.push(tableHtml(child, state))
+      else findTables(child)
+    }
+  }
+  findTables(cell)
+  return paras.map((p) => `<p>${p}</p>`).join('') + nested.join('')
 }
 
 function tableHtml(table: Element, state: InlineState): string {
-  const rows: Array<{ header: boolean; cells: string[] }> = []
+  type Cell = { spans: string; html: string }
+  const rows: Array<{ header: boolean; cells: Cell[] }> = []
   const collectRow = (tr: Element): void => {
-    const cells: string[] = []
+    const cells: Cell[] = []
     let header = false
     for (const cell of tr.children as ChildNode[]) {
       if (!isTag(cell)) continue
       const tag = cell.name.toLowerCase()
       if (tag !== 'td' && tag !== 'th') continue
       if (tag === 'th') header = true
-      cells.push(cellHtml(cell, state))
+      const spans = ['colspan', 'rowspan']
+        .filter((name) => Number(cell.attribs?.[name]) > 1)
+        .map((name) => ` ${name}="${Number(cell.attribs[name])}"`)
+        .join('')
+      cells.push({ spans, html: cellHtml(cell, state) })
     }
     if (cells.length > 0) rows.push({ header, cells })
   }
+  let colgroup = ''
   const walk = (node: Element): void => {
     for (const child of node.children as ChildNode[]) {
       if (!isTag(child)) continue
-      if (child.name.toLowerCase() === 'tr') collectRow(child)
-      else walk(child)
+      const tag = child.name.toLowerCase()
+      if (tag === 'tr') collectRow(child)
+      else if (tag === 'colgroup') {
+        const cols = (child.children as ChildNode[]).filter(isTag)
+        colgroup = `<colgroup>${cols.map((c) => `<col style="${c.attribs?.style ?? ''}">`).join('')}</colgroup>`
+      } else walk(child)
     }
   }
   walk(table)
   if (rows.length === 0) return ''
 
-  const renderRow = (row: { header: boolean; cells: string[] }): string => {
+  const renderRow = (row: { header: boolean; cells: Cell[] }): string => {
     const tag = row.header ? 'th' : 'td'
-    return `<tr>${row.cells.map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`
+    return `<tr>${row.cells.map((c) => `<${tag}${c.spans}>${c.html}</${tag}>`).join('')}</tr>`
   }
   // Only a genuine first-row header becomes <thead>; the editor's parser reads
   // header-ness off the first row's cell tags, so a mid-table header row must
@@ -207,9 +227,9 @@ function tableHtml(table: Element, state: InlineState): string {
   const [first, ...rest] = rows
   if (first.header) {
     const body = rest.map(renderRow).join('')
-    return `<table><thead>${renderRow(first)}</thead>${body ? `<tbody>${body}</tbody>` : ''}</table>`
+    return `<table>${colgroup}<thead>${renderRow(first)}</thead>${body ? `<tbody>${body}</tbody>` : ''}</table>`
   }
-  return `<table><tbody>${rows.map(renderRow).join('')}</tbody></table>`
+  return `<table>${colgroup}<tbody>${rows.map(renderRow).join('')}</tbody></table>`
 }
 
 /** An open list on the nesting stack. */

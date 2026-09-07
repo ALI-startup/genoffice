@@ -23,7 +23,10 @@ describe('hwpx round trip', () => {
   })
 
   it('preserves headings, lists, marks, tables and Korean text', async () => {
-    const { html } = await hwpxToHtml(await htmlToHwpx(FRAGMENT))
+    const { html: read } = await hwpxToHtml(await htmlToHwpx(FRAGMENT))
+    // The writer sizes the columns itself; those widths come back as a colgroup
+    // and are not part of what this test checks.
+    const html = read.replace(/<colgroup>.*?<\/colgroup>/g, '')
     expect(html).toBe(
       '<h1>보고서 제목</h1>' +
         '<p>안녕하세요. This is <strong>bold</strong> and <em>italic</em>.</p>' +

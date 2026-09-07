@@ -79,7 +79,7 @@ export const COMMANDS_GUIDE = [
 const HTML_RULES = [
   'The html tool input is a restricted HTML fragment. Rules:',
   '- Only these tags are allowed: h1 h2 h3 h4 h5 h6 p ul ol li strong em u s a br table thead tbody tr th td pre code blockquote',
-  '- Tables: use <th> for the first (header) row; cells contain plain text only (<br> may split lines); nested tables / merged cells are not supported; once inserted the table is protected as a whole, only cell text remains editable',
+  '- Tables: use <th> for the first (header) row; cells contain plain text only (<br> may split lines); merged cells use colspan/rowspan on <td>/<th>; nested tables are not supported; once inserted the table is protected as a whole, only cell text remains editable',
   '- Use <pre> for code samples (monospace font + shading, line breaks preserved); use <blockquote> for quotations (indent + left bar)',
   '- Use <formula>LaTeX</formula> for math (produces native Word equations): as a top-level block it becomes its own centered paragraph; placed inside <p>/<li>/<h*> text it is an inline formula flowing with the text, e.g. <p>From <formula>E = mc^2</formula> we know…</p>; supports the common subset of \\frac \\sqrt super/subscripts \\sum \\int \\lim matrix environments Greek letters etc., the align environment is not supported; invalid LaTeX fails the whole call — fix and retry',
   '- Do not include <html>/<body>, markdown code fences, or explanatory text',
@@ -235,10 +235,36 @@ function isQuoteParagraph(node: PmNode): boolean {
 function tableToHtml(table: TableModel): string {
   const headerRow =
     table.rows.length > 1 && table.rows[0].every((c) => c.bold || c.fill !== undefined)
+  // Grid column of every cell, so a vertical merge can be counted down its column.
+  const positions = table.rows.map((row) => {
+    let column = 0
+    return row.map((cell) => {
+      const at = column
+      column += cell.colSpan ?? 1
+      return at
+    })
+  })
+  const rowSpan = (r: number, c: number): number => {
+    if (table.rows[r][c].vMerge !== 'restart') return 1
+    let span = 1
+    for (let below = r + 1; below < table.rows.length; below++) {
+      const index = positions[below].indexOf(positions[r][c])
+      if (index === -1 || table.rows[below][index].vMerge !== 'continue') break
+      span++
+    }
+    return span
+  }
   const rows = table.rows.map((row, r) => {
     const tag = headerRow && r === 0 ? 'th' : 'td'
     const cells = row
-      .map((cell) => `<${tag}>${cell.paras.map(escapeHtml).join('<br>')}</${tag}>`)
+      .map((cell, c) => {
+        if (cell.vMerge === 'continue') return ''
+        const rs = rowSpan(r, c)
+        const attrs =
+          ((cell.colSpan ?? 1) > 1 ? ` colspan="${cell.colSpan}"` : '') +
+          (rs > 1 ? ` rowspan="${rs}"` : '')
+        return `<${tag}${attrs}>${cell.paras.map(escapeHtml).join('<br>')}</${tag}>`
+      })
       .join('')
     return `<tr>${cells}</tr>`
   })
@@ -559,7 +585,7 @@ function parseList(
   })
 }
 
-/** paragraph texts of one table cell: <br> and nested <p>/<div> split paragraphs */
+/** paragraph texts of one table cell: <br> and nested <p>/<div> split paragraphs; nested tables are skipped (see `nestedTables`) */
 function cellParas(cell: Element): string[] {
   const paras: string[] = []
   let current = ''
@@ -576,6 +602,7 @@ function cellParas(cell: Element): string[] {
       if (child.nodeType !== Node.ELEMENT_NODE) return
       const el = child as Element
       const tag = el.tagName.toLowerCase()
+      if (tag === 'table') return
       if (tag === 'br') push()
       else if (tag === 'p' || tag === 'div') {
         if (current.trim()) push()
@@ -590,26 +617,91 @@ function cellParas(cell: Element): string[] {
   return out.length > 0 ? out : ['']
 }
 
+/** Tables directly inside a cell (not those inside a deeper table). */
+function nestedTables(cell: Element, table: Element): TableModel[] {
+  return Array.from(cell.querySelectorAll('table'))
+    .filter((inner) => inner.parentElement?.closest('table') === table)
+    .map(tableElementToModel)
+    .filter((model): model is TableModel => model !== null)
+}
+
+/** `<colgroup>` widths in twips, from `<col style="width:…pt">`. */
+function colgroupWidthsTwips(table: Element): number[] | null {
+  const widths = Array.from(table.querySelectorAll(':scope > colgroup > col')).map(
+    (col) => Math.round(Number(/width:\s*([\d.]+)pt/.exec(col.getAttribute('style') ?? '')?.[1]) * 20),
+  )
+  return widths.length > 0 && widths.every((w) => w > 0) ? widths : null
+}
+
+/**
+ * `<table>` -> the physical grid `TableModel` wants: a merged cell keeps its colSpan,
+ * and a rowspan becomes a `vMerge: 'restart'` cell with `'continue'` placeholders
+ * in the rows it covers, so every row spans the full column count.
+ */
+function tableElementToModel(el: Element): TableModel | null {
+  const trs = Array.from(
+    el.querySelectorAll(':scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr'),
+  )
+  const rawRows = trs.map((tr) => Array.from(tr.children).filter((c) => /^t[hd]$/i.test(c.tagName)))
+  if (rawRows.every((r) => r.length === 0)) return null
+  const headerRow = rawRows[0].some((c) => c.tagName.toLowerCase() === 'th')
+  const span = (cell: Element, name: string) => Number(cell.getAttribute(name)) || 1
+  const blank = (isHeader: boolean, colSpan: number): TableCell => ({
+    paras: [''],
+    ...(colSpan > 1 ? { colSpan } : {}),
+    ...(isHeader ? { bold: true, fill: TABLE_HEADER_FILL } : {}),
+  })
+
+  // Open vertical merges, keyed by their first grid column.
+  const pending = new Map<number, { rowsLeft: number; colSpan: number }>()
+  const rows: TableCell[][] = []
+  let gridCols = 0
+  rawRows.forEach((cells, r) => {
+    const isHeader = headerRow && r === 0
+    const row: TableCell[] = []
+    let col = 0
+    let i = 0
+    while (i < cells.length || pending.has(col)) {
+      const open = pending.get(col)
+      if (open) {
+        row.push({ ...blank(false, open.colSpan), vMerge: 'continue' })
+        open.rowsLeft -= 1
+        if (open.rowsLeft === 0) pending.delete(col)
+        col += open.colSpan
+        continue
+      }
+      const cell = cells[i++]
+      const colSpan = span(cell, 'colspan')
+      const rowSpan = Math.min(span(cell, 'rowspan'), rawRows.length - r)
+      const nested = nestedTables(cell, el)
+      row.push({
+        paras: cellParas(cell),
+        ...(colSpan > 1 ? { colSpan } : {}),
+        ...(rowSpan > 1 ? { vMerge: 'restart' as const } : {}),
+        ...(nested.length > 0 ? { nestedTables: nested } : {}),
+        ...(isHeader ? { bold: true, fill: TABLE_HEADER_FILL } : {}),
+      })
+      if (rowSpan > 1) pending.set(col, { rowsLeft: rowSpan - 1, colSpan })
+      col += colSpan
+    }
+    gridCols = Math.max(gridCols, col)
+    rows.push(row)
+  })
+  rows.forEach((row, r) => {
+    const width = row.reduce((sum, cell) => sum + (cell.colSpan ?? 1), 0)
+    if (width < gridCols) row.push(blank(headerRow && r === 0, gridCols - width))
+  })
+
+  const table: TableModel = { rows }
+  const widths = colgroupWidthsTwips(el)
+  if (widths?.length === gridCols) table.colWidthsTwips = widths
+  return table
+}
+
 /** <table> -> protected table block: display TableModel + generated w:tbl fragment. */
 function parseTable(el: Element): PmNode | null {
-  const trs = Array.from(el.querySelectorAll('tr'))
-  if (trs.length === 0) return null
-  const rawRows = trs.map((tr) => Array.from(tr.children).filter((c) => /^t[hd]$/i.test(c.tagName)))
-  const cols = Math.max(...rawRows.map((r) => r.length))
-  if (cols === 0) return null
-  const headerRow = rawRows[0].some((c) => c.tagName.toLowerCase() === 'th')
-  const rows: TableCell[][] = rawRows.map((cells, r) => {
-    const isHeader = headerRow && r === 0
-    const row: TableCell[] = cells.map((cell) => ({
-      paras: cellParas(cell),
-      ...(isHeader ? { bold: true, fill: TABLE_HEADER_FILL } : {}),
-    }))
-    while (row.length < cols)
-      row.push({ paras: [''], ...(isHeader ? { bold: true, fill: TABLE_HEADER_FILL } : {}) })
-    return row
-  })
-  const table: TableModel = { rows }
-  return tableModelToPmNode(table)
+  const model = tableElementToModel(el)
+  return model ? tableModelToPmNode(model) : null
 }
 
 /** <pre> -> mono/shaded paragraph; newlines preserved as hard breaks */
@@ -723,8 +815,18 @@ function imageNode(el: Element): PmNode | null {
   }
 }
 
-/** Parse a restricted HTML fragment returned by the model into top-level PmNodes. */
-export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
+/**
+ * Parse a restricted HTML fragment returned by the model into top-level PmNodes.
+ *
+ * `paragraphAfterTables`: follow every table with an empty paragraph. A document
+ * import wants it — in Hangul the paragraph a table sits in is a line under it,
+ * so two tables in a row never touch — while the model's fragments do not.
+ */
+export function parseHtmlFragment(
+  raw: string,
+  numIds: NumIds,
+  opts: { paragraphAfterTables?: boolean } = {},
+): PmNode[] {
   let text = raw.trim()
   const fence = /```(?:html)?\s*([\s\S]*?)```/.exec(text)
   if (fence) text = fence[1].trim()
@@ -748,6 +850,12 @@ export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
       const node = imageNode(img)
       if (node) out.push(node)
     })
+  }
+  const pushTable = (el: Element) => {
+    const node = parseTable(el)
+    if (!node) return
+    out.push(node)
+    if (opts.paragraphAfterTables) out.push(blockNode('docParagraph', {}, []))
   }
   const pushFormula = (el: Element) => {
     const latex = (el.textContent ?? '').trim()
@@ -774,8 +882,7 @@ export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
     } else if (tag === 'ul' || tag === 'ol') {
       parseList(el, tag === 'ol' ? 'ordered' : 'bullet', 0, numIds, out)
     } else if (tag === 'table') {
-      const node = parseTable(el)
-      if (node) out.push(node)
+      pushTable(el)
     } else if (tag === 'pre') {
       const node = parseCodeBlock(el)
       if (node) out.push(node)
@@ -787,9 +894,15 @@ export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
     } else if (tag === 'img' || tag === 'figure') {
       pushImages(el)
     } else if (tag === 'p' || tag === 'div') {
+      // A table left inside a <p> by a converter becomes a block of its own.
+      const tables = Array.from(el.querySelectorAll('table')).filter(
+        (table) => table.parentElement?.closest('table') === null,
+      )
+      tables.forEach((table) => table.remove())
       const inline = parseInline(el, [])
       if (inline.length > 0) out.push(blockNode('docParagraph', {}, inline))
       pushImages(el)
+      tables.forEach(pushTable)
     } else {
       // unknown block-ish tag: salvage the text
       const t = (el.textContent ?? '').trim()

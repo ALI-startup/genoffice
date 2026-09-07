@@ -375,7 +375,9 @@ export async function importDocument(
           bullet: findNumId(blank.blocks, 'bullet') ?? ctx.allocateNumId('bullet'),
           ordered: findNumId(blank.blocks, 'ordered') ?? ctx.allocateNumId('ordered'),
         }
-        const nodes = parseHtmlFragment(html, numIds).map(clearAiChanged)
+        const nodes = parseHtmlFragment(html, numIds, { paragraphAfterTables: true }).map(
+          clearAiChanged,
+        )
         // Alignment rides alongside the fragment because its tag set cannot carry it.
         if (imported.align.length !== nodes.length) return nodes
         return nodes.map((node, i) =>
