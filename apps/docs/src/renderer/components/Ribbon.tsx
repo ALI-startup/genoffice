@@ -53,7 +53,6 @@ import {
 import { WRAP_OPTIONS } from './ContextMenu'
 import { CropDialog, CutoutDialog } from './PictureDialogs'
 import {
-  SamuGenMark,
   IconAlignCenter,
   IconAlignJustify,
   IconAlignLeft,
@@ -132,8 +131,6 @@ interface RibbonProps {
   onDownload?: (() => void) | null
   /** Whether the host draws the window frame and application menu itself. */
   nativeChrome: boolean
-  showAi: boolean
-  onToggleAi: () => void
   section: SectionSettings | null
   onSection: (next: SectionSettings) => void
   /** Multi-section documents: index of the cursor's section (0-based); null for single-section */
@@ -168,7 +165,6 @@ interface RibbonProps {
   onZoomFit: (mode: 'width' | 'page') => void
   darkCanvas: boolean
   onDarkCanvas: (v: boolean) => void
-  onAiPreset: (instruction: string) => void
   /** external request (e.g. native menu Page Setup) to switch to a specific tab */
   tabRequest?: { tab: string; nonce: number } | null
   header: HeaderFooter | null
@@ -516,8 +512,6 @@ function RibbonInner({
   onExportHwpx,
   onDownload,
   nativeChrome,
-  showAi,
-  onToggleAi,
   section,
   onSection,
   activeSection,
@@ -546,7 +540,6 @@ function RibbonInner({
   onZoomFit,
   darkCanvas,
   onDarkCanvas,
-  onAiPreset,
   tabRequest,
   header,
   onHeader,
@@ -591,8 +584,6 @@ function RibbonInner({
   onPagePreview,
 }: RibbonProps) {
   const { t, lang } = useI18n()
-  // The one-click AI actions need text to work on; grey them out on an empty document
-  const docEmpty = !hasDoc || fs.docEmpty
   const [tab, setTab] = useState<RibbonTab>('home')
   const [dropdown, setDropdown] = useState<string | null>(null)
   const [penColor, setPenColor] = useState('C00000')
@@ -1671,79 +1662,6 @@ function RibbonInner({
           </div>
         ) : tab === 'home' ? (
           <>
-            {/* ---- SamuGen AI (first slot: entry + one-click AI actions) ---- */}
-            <div className="ribbon-group">
-              <div className="ribbon-group-items">
-                <button
-                  className={`rb-big ai-entry ${showAi ? 'active' : ''}`}
-                  title={t('aiOpenAssistant')}
-                  onClick={onToggleAi}
-                >
-                  <span className="rb-big-icon">
-                    <SamuGenMark size={26} />
-                  </span>
-                  <span>SamuGen AI</span>
-                </button>
-                <button
-                  className="rb-big ai-entry"
-                  disabled={docEmpty}
-                  title={t('aiSummarizePrompt')}
-                  onClick={() => onAiPreset(t('aiSummarizePrompt'))}
-                >
-                  <span className="rb-big-icon">
-                    <span className="ai-feature-icon" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <rect x="4.5" y="3.5" width="15" height="17" rx="2" />
-                        <path d="M8 8.5h8M8 12h8M8 15.5h4.5" strokeLinecap="round" />
-                      </svg>
-                    </span>
-                  </span>
-                  <span>{t('aiSummarizeBtn')}</span>
-                </button>
-                <button
-                  className="rb-big ai-entry"
-                  disabled={docEmpty}
-                  title={t('aiPolishPrompt')}
-                  onClick={() => onAiPreset(t('aiPolishPrompt'))}
-                >
-                  <span className="rb-big-icon">
-                    <span className="ai-feature-icon" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path
-                          d="M5 19l9.5-9.5a2.1 2.1 0 0 1 3 3L8 22l-4 1 1-4Z"
-                          strokeLinejoin="round"
-                          transform="translate(1.5 -3.5)"
-                        />
-                        <path
-                          d="M5 5.5 5.6 7.4 7.5 8 5.6 8.6 5 10.5 4.4 8.6 2.5 8l1.9-.6L5 5.5Z"
-                          fill="currentColor"
-                          stroke="none"
-                        />
-                      </svg>
-                    </span>
-                  </span>
-                  <span>{t('aiPolishBtn')}</span>
-                </button>
-              </div>
-              <div className="ribbon-group-label">SamuGen AI</div>
-            </div>
-
-            <div className="ribbon-sep" />
-
             {/* ---- Clipboard ---- */}
             <div className="ribbon-group">
               <div className="ribbon-group-items">
@@ -2537,7 +2455,6 @@ function RibbonInner({
             hasDoc={hasDoc}
             dropdown={dropdown}
             setDropdown={setDropdown}
-            onAiPreset={onAiPreset}
             commentCount={commentCount}
             onShowComments={onShowComments}
             canComment={canComment}
@@ -2561,8 +2478,6 @@ function RibbonInner({
             zoom={zoom}
             onZoom={onZoom}
             onZoomFit={onZoomFit}
-            showAi={showAi}
-            onToggleAi={onToggleAi}
             darkCanvas={darkCanvas}
             onDarkCanvas={onDarkCanvas}
             showRuler={showRuler}

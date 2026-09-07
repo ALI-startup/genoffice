@@ -246,7 +246,12 @@ function tableToHtml(table: TableModel): string {
 }
 
 /** Serialize top-level nodes [startIndex, endIndex] into restricted HTML. */
-export function serializeRangeToHtml(editor: Editor, startIndex: number, endIndex: number): string {
+export function serializeRangeToHtml(
+  editor: Editor,
+  startIndex: number,
+  endIndex: number,
+  opts?: { images?: boolean },
+): string {
   const json = editor.getJSON() as PmNode
   const children = (json.content ?? []).slice(startIndex, endIndex + 1)
   const parts: string[] = []
@@ -285,8 +290,13 @@ export function serializeRangeToHtml(editor: Editor, startIndex: number, endInde
       parts.push(tableToHtml(pmTableToModel(node)))
     } else {
       flushList()
+      const imageDataUrl = String(node.attrs?.imageDataUrl ?? '')
       const formula = node.attrs?.formulaDisplay as { tokens?: string[]; latex?: string } | null
-      if (formula?.latex) {
+      if (opts?.images && node.attrs?.blockType === 'image' && imageDataUrl) {
+        const w = Number(node.attrs?.imageWidthPx)
+        const h = Number(node.attrs?.imageHeightPx)
+        parts.push(`<img src="${imageDataUrl}"${w ? ` width="${w}"` : ''}${h ? ` height="${h}"` : ''}>`)
+      } else if (formula?.latex) {
         // full LaTeX recovered: the model can rewrite the formula losslessly
         parts.push(`<formula>${escapeHtml(formula.latex)}</formula>`)
       } else if (formula?.tokens?.length) {
@@ -631,6 +641,88 @@ function parseBlockquote(el: Element): PmNode | null {
   )
 }
 
+const IMG_MAX_WIDTH_PX = 620
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('image load failed'))
+    img.src = src
+  })
+}
+
+async function tiffToPngDataUrl(src: string): Promise<string> {
+  const UTIF = await import('utif2')
+  const bin = atob(src.slice(src.indexOf(',') + 1))
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
+  const ifd = UTIF.decode(bytes.buffer)[0]
+  UTIF.decodeImage(bytes.buffer, ifd)
+  const rgba = UTIF.toRGBA8(ifd)
+  const canvas = document.createElement('canvas')
+  canvas.width = ifd.width
+  canvas.height = ifd.height
+  canvas
+    .getContext('2d')!
+    .putImageData(new ImageData(new Uint8ClampedArray(rgba), ifd.width, ifd.height), 0, 0)
+  return canvas.toDataURL('image/png')
+}
+
+export async function resolveImageSizes(html: string): Promise<string> {
+  if (!html.includes('data:image/')) return html
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const imgs = Array.from(doc.body.querySelectorAll('img[src^="data:image/"]'))
+  if (imgs.length === 0) return html
+  await Promise.all(
+    imgs.map(async (img) => {
+      try {
+        let src = img.getAttribute('src') ?? ''
+        if (src.startsWith('data:image/tiff')) {
+          src = await tiffToPngDataUrl(src)
+          img.setAttribute('src', src)
+        }
+        const image = await loadImage(src)
+        const width = image.naturalWidth || 1
+        const height = image.naturalHeight || 1
+        if (!/^data:image\/(?:png|jpeg|gif);/.test(src)) {
+          const canvas = document.createElement('canvas')
+          canvas.width = width
+          canvas.height = height
+          canvas.getContext('2d')!.drawImage(image, 0, 0)
+          img.setAttribute('src', canvas.toDataURL('image/png'))
+        }
+        const w = Math.min(width, IMG_MAX_WIDTH_PX)
+        img.setAttribute('width', String(w))
+        img.setAttribute('height', String(Math.max(1, Math.round((w * height) / width))))
+      } catch {
+        img.remove()
+      }
+    }),
+  )
+  return doc.body.innerHTML
+}
+
+function imageNode(el: Element): PmNode | null {
+  const m = /^data:(image\/(?:png|jpeg|gif));base64,(.*)$/s.exec(el.getAttribute('src') ?? '')
+  if (!m) return null
+  const w = Number(el.getAttribute('width'))
+  const h = Number(el.getAttribute('height'))
+  if (!w || !h) return null
+  return {
+    type: 'docProtected',
+    attrs: {
+      docxIndex: null,
+      blockType: 'image',
+      label: 'Image',
+      imageDataUrl: m[0],
+      imageWidthPx: w,
+      imageHeightPx: h,
+      genImage: { base64: m[2], mime: m[1], widthPx: w, heightPx: h },
+    },
+  }
+}
+
 /** Parse a restricted HTML fragment returned by the model into top-level PmNodes. */
 export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
   let text = raw.trim()
@@ -650,6 +742,13 @@ export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
 
   const parsed = new DOMParser().parseFromString(text, 'text/html')
   const out: PmNode[] = []
+  const pushImages = (el: Element) => {
+    const imgs = el.tagName.toLowerCase() === 'img' ? [el] : Array.from(el.querySelectorAll('img'))
+    imgs.forEach((img) => {
+      const node = imageNode(img)
+      if (node) out.push(node)
+    })
+  }
   const pushFormula = (el: Element) => {
     const latex = (el.textContent ?? '').trim()
     if (!latex) return
@@ -685,9 +784,12 @@ export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
       if (node) out.push(node)
     } else if (tag === 'formula') {
       pushFormula(el)
+    } else if (tag === 'img' || tag === 'figure') {
+      pushImages(el)
     } else if (tag === 'p' || tag === 'div') {
       const inline = parseInline(el, [])
       if (inline.length > 0) out.push(blockNode('docParagraph', {}, inline))
+      pushImages(el)
     } else {
       // unknown block-ish tag: salvage the text
       const t = (el.textContent ?? '').trim()

@@ -81,7 +81,7 @@ export { createWebAiPort, fetchPublicAiSettings, toAiSettings } from './ai.js'
 export type { WebAiPortOptions } from './ai.js'
 
 export { browserFrameChildEnv, createFrameChildLink, frameIdFromLocation } from './frame-child.js'
-export type { FrameChildEnv, FrameChildLink } from './frame-child.js'
+export type { FrameChildEnv, FrameChildLink, ToolCallOutcome } from './frame-child.js'
 
 export {
   browserShellFrameLinkEnv,

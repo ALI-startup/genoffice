@@ -16,7 +16,6 @@ import { t, useI18n, type StringKey } from '../i18n/locale'
 import { docsPlatform } from '../platform'
 import {
   IconAccept,
-  IconAiPanel,
   IconCaret,
   IconComment,
   IconCompare,
@@ -34,13 +33,11 @@ import {
   IconPrintLayout,
   IconReadMode,
   IconRuler,
-  IconSparkle,
   IconSplit,
   IconSwitchWindows,
   IconRedo,
   IconReject,
   IconTrackChanges,
-  IconTranslate,
   IconUndo,
   IconWebLayout,
   IconWholePage,
@@ -457,26 +454,10 @@ export interface InsertTabProps extends TabProps {
   onShowComments: () => void
 }
 
-/** target languages of Word's Translate dropdown that the AI backend can serve;
- *  the localized label is also spliced into the instruction sent to the LLM */
-const TRANSLATE_TARGETS: Array<{ labelKey: StringKey }> = [
-  { labelKey: 'ribbonLangEnglish' },
-  { labelKey: 'ribbonLangSimplifiedChinese' },
-  { labelKey: 'ribbonLangJapanese' },
-  { labelKey: 'ribbonLangKorean' },
-  { labelKey: 'ribbonLangFrench' },
-  { labelKey: 'ribbonLangGerman' },
-  { labelKey: 'ribbonLangSpanish' },
-]
-
-/** One-time "AI rewrites the whole document" acknowledgement */
-const AI_REWRITE_ACK_KEY = 'docs-ai-rewrite-ack'
-
 /** Revision display modes: All Markup (default) / No Markup (as accepted) / Original (as rejected) */
 export type RevisionDisplayMode = 'all' | 'none' | 'original'
 
 interface ReviewTabProps extends TabProps {
-  onAiPreset: (instruction: string) => void
   commentCount: number
   onShowComments: () => void
   /** create a comment on the current selection (disabled when selection is empty) */
@@ -500,7 +481,6 @@ export function ReviewTab({
   hasDoc,
   dropdown,
   setDropdown,
-  onAiPreset,
   commentCount,
   onShowComments,
   canComment,
@@ -518,82 +498,8 @@ export function ReviewTab({
   onCompare,
 }: ReviewTabProps) {
   const { t } = useI18n()
-  // One-time acknowledgement before whole-document AI rewrites:
-  // Editor / Translate send the full document to the agent, consume credits and
-  // may rewrite everything — say so once before the first run.
-  const confirmAiRewrite = () => {
-    if (localStorage.getItem(AI_REWRITE_ACK_KEY) === '1') return true
-    if (!window.confirm(t('ribbonAiRewriteConfirm'))) return false
-    localStorage.setItem(AI_REWRITE_ACK_KEY, '1')
-    return true
-  }
   return (
     <>
-      {/* Word: Proofing (Editor) sits leftmost */}
-      <div className="ribbon-group">
-        <div className="ribbon-group-items">
-          <button
-            className="rb-big"
-            disabled={!hasDoc}
-            title={`${t('ribbonEditorTip')} — ${t('ribbonAiCreditNote')}`}
-            onClick={() => {
-              if (confirmAiRewrite()) onAiPreset(t('ribbonEditorPrompt'))
-            }}
-          >
-            <span className="rb-big-icon">
-              <span className="copilot-badge">
-                <IconSparkle size={13} />
-              </span>
-            </span>
-            <span>{t('ribbonEditorBtn')}</span>
-          </button>
-        </div>
-        <div className="ribbon-group-label">{t('ribbonGroupProofing')}</div>
-      </div>
-
-      <div className="ribbon-sep" />
-
-      <div className="ribbon-group">
-        <div className="ribbon-group-items">
-          <div className="rb-split-wrap">
-            <button
-              className="rb-big"
-              disabled={!hasDoc}
-              title={`${t('ribbonTranslateTip')} — ${t('ribbonAiCreditNote')}`}
-              onClick={() => toggleDropdown(setDropdown, 'translate')}
-            >
-              <span className="rb-big-icon">
-                <span className="copilot-badge">
-                  <IconTranslate size={13} />
-                </span>
-                <IconCaret />
-              </span>
-              <span>{t('ribbonTranslate')}</span>
-            </button>
-            {dropdown === 'translate' && (
-              <div className="layout-menu">
-                {TRANSLATE_TARGETS.map((lang) => (
-                  <button
-                    key={lang.labelKey}
-                    onClick={() => {
-                      setDropdown(() => null)
-                      if (confirmAiRewrite()) {
-                        onAiPreset(t('ribbonTranslatePrompt', { lang: t(lang.labelKey) }))
-                      }
-                    }}
-                  >
-                    {t('ribbonTranslateTo', { lang: t(lang.labelKey) })}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="ribbon-group-label">{t('ribbonGroupLanguage')}</div>
-      </div>
-
-      <div className="ribbon-sep" />
-
       <div className="ribbon-group">
         <div className="ribbon-group-items">
           <button
@@ -820,8 +726,6 @@ interface ViewTabProps {
   zoom: number
   onZoom: (zoom: number) => void
   onZoomFit: (mode: 'width' | 'page') => void
-  showAi: boolean
-  onToggleAi: () => void
   darkCanvas: boolean
   onDarkCanvas: (v: boolean) => void
   showRuler: boolean
@@ -845,8 +749,6 @@ export function ViewTab({
   zoom,
   onZoom,
   onZoomFit,
-  showAi,
-  onToggleAi,
   darkCanvas,
   onDarkCanvas,
   showRuler,
@@ -1008,16 +910,6 @@ export function ViewTab({
 
       <div className="ribbon-group">
         <div className="ribbon-group-items">
-          <button
-            className={`rb-big ${showAi ? 'active' : ''}`}
-            title={t('ribbonAiPanelTip')}
-            onClick={onToggleAi}
-          >
-            <span className="rb-big-icon">
-              <IconAiPanel size={BIG} />
-            </span>
-            <span>{t('ribbonAiPanel')}</span>
-          </button>
           <button
             className={`rb-big ${darkCanvas ? 'active' : ''}`}
             title={t('ribbonDarkModeTip')}

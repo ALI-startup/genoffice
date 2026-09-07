@@ -46,12 +46,13 @@ describe('hwpx round trip', () => {
     expect(html).toBe('<ul><li>항목</li></ul><ol><li>first</li></ol>')
   })
 
-  it('reports pictures it had to drop', async () => {
+  it('keeps embedded pictures across the round trip', async () => {
     const png =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
     const bytes = await htmlToHwpx(`<p>before</p><p><img src="${png}" width="40" height="40"></p>`)
-    const { droppedImages } = await hwpxToHtml(bytes)
-    expect(droppedImages).toBeGreaterThan(0)
+    const { html, droppedImages } = await hwpxToHtml(bytes)
+    expect(html).toContain('<img src="data:image/')
+    expect(droppedImages).toBe(0)
   })
 
   it('rejects bytes that are not an HWPX package', async () => {

@@ -21,10 +21,11 @@ import {
   type ThemeColors,
   type ThemeFonts,
 } from '@samugen/docx-engine'
-import type { AiSettings } from '../shared/ipc'
-import { AI_PROVIDERS, DEFAULT_AI_PROVIDER } from '../shared/ipc'
 import { docsPlatform, type OpenOutcome, type RecentDocument } from './platform'
-import { AiPanel } from './ai/AiPanel'
+import { executeTool } from './ai/tools'
+import { findNumId, parseHtmlFragment, type NumIds } from './ai/protocol'
+import { SelectionAiMenu } from './components/SelectionAiMenu'
+import type { AgentToolCall } from '../shared/ipc'
 import { asianCharCount, countWords, nonAsianWordCount } from './word-count'
 import { toRoman } from './note-format'
 import { CommentsPanel } from './components/CommentsPanel'
@@ -122,6 +123,7 @@ import {
   type PendingNumbering,
 } from './doc-state'
 import {
+  buildDocBytes,
   downloadDocument as downloadDocumentImpl,
   exportPdf as exportPdfImpl,
   exportHwpx as exportHwpxImpl,
@@ -249,16 +251,6 @@ interface DocStats {
   lines: number
 }
 
-const DEFAULT_SETTINGS: AiSettings = {
-  provider: DEFAULT_AI_PROVIDER,
-  providers: Object.fromEntries(
-    AI_PROVIDERS.map((p) => [
-      p.id,
-      { apiKey: '', model: p.defaultModel, baseUrl: p.needsBaseUrl ? '' : undefined },
-    ]),
-  ) as AiSettings['providers'],
-}
-
 export function App() {
   // subscribe to language switches for re-render; strings all go through module-level t, so memoized callbacks never capture stale closures
   const { lang } = useI18n()
@@ -267,15 +259,19 @@ export function App() {
   const bootPendingRef = useRef<Promise<[OpenOutcome | null, boolean]> | null>(null)
   const bootHandledRef = useRef(false)
   const [_recent, setRecent] = useState<RecentDocument[]>([])
-  const [settings, setSettings] = useState<AiSettings>(DEFAULT_SETTINGS)
-  const [showAi, setShowAi] = useState(() => localStorage.getItem('aidocs.showAi') !== '0')
-  /** Increments on every open/new document: AiPanel remounts by key to reset the conversation and history (save path changes don't bump it, so the session continues) */
-  const [aiPanelKey, setAiPanelKey] = useState(0)
+  /** The selection the AI menu last fired on; `host:apply_at_selection` targets it. */
+  const selectionAiRangeRef = useRef<{ from: number; to: number } | null>(null)
+  /** While it matches the current selection the menu stays hidden; the host's back button clears it. */
+  const [selectionAiFiredKey, setSelectionAiFiredKey] = useState<string | null>(null)
   const [ribbonTabRequest, setRibbonTabRequest] = useState<{ tab: string; nonce: number } | null>(
     null,
   )
   const [status, setStatus] = useState('')
+  // SamuGen: 80% by default — the editor is hosted in a side pane, not a full
+  // window, so a whole page only fits at less than 100%.
   const [zoom, setZoom] = useState(100)
+  /** Whether the host has given this frame the whole window; it tells us. */
+  const [hostExpanded, setHostExpanded] = useState(false)
   const [darkCanvas, setDarkCanvas] = useState(false)
   const [section, setSection] = useState<SectionSettings | null>(null)
   /** All sections (readSections): pagination/preview use per-section geometry; layout edits apply to the cursor's section */
@@ -474,11 +470,6 @@ export function App() {
   const [autoSave, setAutoSave] = useState(() => localStorage.getItem('aidocs.autoSave') === '1')
   // tab closed but this renderer kept alive (shell freeze workaround): go inert
   const [tornDown, setTornDown] = useState(false)
-  const [aiPreset, setAiPreset] = useState<{
-    text: string
-    nonce: number
-    autoRun?: boolean
-  } | null>(null)
   const [docCss, setDocCss] = useState('')
   // Live CJK-ness of the body while editing; overrides docCss's --doc-line-factor
   const [liveDocCjk, setLiveDocCjk] = useState<boolean | null>(null)
@@ -582,18 +573,7 @@ export function App() {
 
   useEffect(() => {
     void docsPlatform().file.recentDocuments().then(setRecent)
-    // Same reasoning as slides': on the desktop this always resolves, but in a browser it is a
-    // request to the BFF, and an unreachable one would otherwise be an unhandled rejection.
-    void docsPlatform()
-      .ai.getAiSettings()
-      .then(setSettings, (error: unknown) => {
-        console.warn('AI settings unavailable; keeping the defaults', error)
-      })
   }, [])
-
-  useEffect(() => {
-    localStorage.setItem('aidocs.showAi', showAi ? '1' : '0')
-  }, [showAi])
 
   useEffect(() => {
     localStorage.setItem('aidocs.autoSave', autoSave ? '1' : '0')
@@ -638,6 +618,7 @@ export function App() {
   }, [doc])
 
   useEffect(() => docsPlatform().window.onTeardown(() => setTornDown(true)), [])
+
 
   // Crash-recovery copy: while the document is dirty, push a serialized
   // copy to the main process every 30s; a normal save (or discarding on close) removes
@@ -684,6 +665,24 @@ export function App() {
     }
   }, [editor])
 
+  // SamuGen: tell the host the document moved on, so it can persist a copy against
+  // the chat session. Debounced because it fires per keystroke otherwise, and the
+  // host answers each notification by asking for the whole document back.
+  useEffect(() => {
+    const notify = docsPlatform().window.notifyDocumentChanged
+    if (notify === null || !editor) return
+    let timer = 0
+    const onUpdate = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(notify, 800)
+    }
+    editor.on('update', onUpdate)
+    return () => {
+      window.clearTimeout(timer)
+      editor.off('update', onUpdate)
+    }
+  }, [editor])
+
   // Split pane: keep the read-only bottom copy in sync with the editor (debounced)
   useEffect(() => {
     if (!splitView || !editor) return
@@ -715,9 +714,7 @@ export function App() {
     pendingMixedExportRef,
     setStatus,
     setRecent,
-    setShowAi,
     setDoc,
-    setAiPanelKey,
     setDocCss,
     setShowPagePreview,
     section,
@@ -888,6 +885,139 @@ export function App() {
     },
     [loadFile, openFailed],
   )
+
+  // SamuGen: the host app reaches the document through the same tools the in-frame
+  // agent used, so there is one way in and it is the one that is already tested.
+  // `host:load_document` is the exception — it is not an agent tool and never
+  // appears in `availableTools()`; it is the host replacing the whole document,
+  // which takes the import path (fresh blank docx, real numbering, new file name)
+  // rather than a block edit. Re-registered as the document changes; the port keeps
+  // one handler.
+  useEffect(() => {
+    const register = docsPlatform().window.onToolCall
+    if (register === null || !editor) return
+    register(async (call) => {
+      if (call.name === 'host:load_document') {
+        const input = (call.input ?? {}) as { html?: unknown; name?: unknown }
+        const html = typeof input.html === 'string' ? input.html : ''
+        if (html === '') return { ok: false, output: 'host:load_document needs an html fragment.' }
+        const name = typeof input.name === 'string' && input.name !== '' ? input.name : t('appUntitledDocx')
+        await loadFile({
+          kind: 'import',
+          imported: {
+            html,
+            // No per-block alignment to carry: `importDocument` keeps the parsed
+            // nodes as-is when the array length does not match.
+            align: [],
+            droppedImages: 0,
+            sourceName: name,
+            name,
+            // Nothing on disk to save over; the first save names the file.
+            ref: null,
+            format: 'docx',
+          },
+        })
+        return { ok: true, output: `Loaded ${name}.` }
+      }
+      // The shell keeps a copy of the document against its chat session. These
+      // move the whole `.docx` across as base64, which is what `output` can carry.
+      // The host answers an expand-request by saying what state it settled on,
+      // which is the only way this frame can know which icon to draw.
+      if (call.name === 'host:set_expanded') {
+        const input = (call.input ?? {}) as { expanded?: unknown }
+        setHostExpanded(input.expanded === true)
+        return { ok: true, output: input.expanded === true ? 'Expanded.' : 'Restored.' }
+      }
+      // The host's back button: bring the selection menu back for the selection
+      // it was fired on, so the user can pick a different action.
+      if (call.name === 'host:reopen_selection_menu') {
+        setSelectionAiFiredKey(null)
+        return { ok: true, output: 'Menu reopened.' }
+      }
+      if (call.name === 'host:new_document') {
+        // Awaited: reporting success before the swap finished lets the next
+        // load start on top of this one, and the two deadlock each other.
+        const ok = await newFile()
+        return ok === false
+          ? { ok: false, output: 'The blank document could not be created.' }
+          : { ok: true, output: 'Blank document.' }
+      }
+      if (call.name === 'host:get_bytes') {
+        const bytes = await buildDocBytes(fileCtxRef.current)
+        if (bytes === null) return { ok: false, output: 'The document could not be encoded.' }
+        let binary = ''
+        for (const byte of bytes) binary += String.fromCharCode(byte)
+        return { ok: true, output: btoa(binary) }
+      }
+      if (call.name === 'host:open_bytes') {
+        const input = (call.input ?? {}) as { base64?: unknown; name?: unknown }
+        if (typeof input.base64 !== 'string' || input.base64 === '') {
+          return { ok: false, output: 'host:open_bytes needs base64 document bytes.' }
+        }
+        const binary = atob(input.base64)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        const name = typeof input.name === 'string' && input.name !== '' ? input.name : t('appUntitledDocx')
+        await loadFile({
+          kind: 'document',
+          // No handle: this came from the shell's store, not from a file the user
+          // picked, so a save has to name a destination first.
+          document: { ref: null, name, data: bytes.buffer as ArrayBuffer, hash: '' },
+        })
+        return { ok: true, output: `Opened ${name}.` }
+      }
+      if (!doc) return { ok: false, output: 'No document is open.' }
+      const numIds: NumIds = {
+        bullet:
+          findNumId(doc.parsed.blocks, 'bullet') ?? (doc.isBlank ? BLANK_BULLET_NUM_ID : null),
+        ordered:
+          findNumId(doc.parsed.blocks, 'ordered') ?? (doc.isBlank ? BLANK_ORDERED_NUM_ID : null),
+      }
+      // Applies the host's generation to the selection the menu was opened on.
+      // The range was remembered when the action fired: by the time the result
+      // arrives, focus (and possibly the visible selection) live in the host UI.
+      if (call.name === 'host:apply_at_selection') {
+        const input = (call.input ?? {}) as { html?: unknown; mode?: unknown }
+        const html = typeof input.html === 'string' ? input.html : ''
+        if (html === '') return { ok: false, output: 'host:apply_at_selection needs an html fragment.' }
+        const range = selectionAiRangeRef.current
+        if (range === null) return { ok: false, output: 'No remembered selection to apply to.' }
+        if (range.to > editor.state.doc.content.size) {
+          return { ok: false, output: 'The remembered selection no longer exists.' }
+        }
+        let nodes: ReturnType<typeof parseHtmlFragment>
+        try {
+          nodes = parseHtmlFragment(html, numIds)
+        } catch (e) {
+          return { ok: false, output: e instanceof Error ? e.message : String(e) }
+        }
+        if (nodes.length === 0) return { ok: false, output: 'html did not parse into any content.' }
+        const target = input.mode === 'replace' ? { from: range.from, to: range.to } : range.to
+        // parseHtmlFragment returns plain PM JSON, which insertContentAt takes as-is.
+        // The user asked for this insert, so no aiChanged review highlight — the
+        // old in-app editor inserted plainly too (imports strip it the same way).
+        nodes = nodes.map((n) => ({ ...n, attrs: { ...n.attrs, aiChanged: false } }))
+        // A single paragraph goes in as its inline content, so a one-line result
+        // flows into the surrounding text instead of splitting the paragraph.
+        const single = nodes.length === 1 && nodes[0].type === 'docParagraph' ? nodes[0] : null
+        const applied = editor
+          .chain()
+          .focus()
+          .insertContentAt(target, single ? (single.content ?? []) : nodes)
+          .run()
+        return applied
+          ? { ok: true, output: 'Applied.' }
+          : { ok: false, output: 'The content could not be applied there.' }
+      }
+      const agentCall: AgentToolCall = {
+        id: 'host',
+        name: call.name,
+        input: (call.input ?? {}) as Record<string, unknown>,
+      }
+      const execution = await executeTool(editor, agentCall, numIds)
+      return { ok: execution.isError !== true, output: execution.output }
+    })
+  }, [editor, doc, loadFile])
 
   const save = useCallback(
     (saveAs: boolean, auto = false) => saveImpl(fileCtxRef.current, saveAs, auto),
@@ -2123,9 +2253,6 @@ export function App() {
         case 'zoom-whole-page':
           zoomFit('page')
           break
-        case 'toggle-ai':
-          setShowAi((v) => !v)
-          break
         case 'toggle-dark':
           setDarkCanvas((v) => !v)
           break
@@ -2301,7 +2428,6 @@ export function App() {
     onSaveAs: () => void save(true),
     onExportHwpx: () => void exportHwpx(),
     onDownload: () => void downloadDoc(),
-    onToggleAi: () => setShowAi((v) => !v),
     onSection: (next: SectionSettings) => {
       // layout applies to the cursor's section; the final section's sectPr goes through SaveOptions.section (also drives canvas geometry)
       setSections((prev) =>
@@ -2350,11 +2476,6 @@ export function App() {
     onZoom: setZoom,
     onZoomFit: zoomFit,
     onDarkCanvas: setDarkCanvas,
-    onAiPreset: (text: string) => {
-      // Word's Editor / Translate start working as soon as they're clicked
-      setShowAi(true)
-      setAiPreset({ text, nonce: Date.now(), autoRun: true })
-    },
     onHeader: (next: HeaderFooter) => {
       setHeader(next)
       setHeaderDirty(true)
@@ -2491,6 +2612,47 @@ export function App() {
 .editor-scroll .doc-page.measuring-columns { column-count: auto; width: ${colFlow.colWidthPx + twipsToPx(canvasSection?.marginLeft ?? section?.marginLeft ?? 0) + twipsToPx(canvasSection?.marginRight ?? section?.marginRight ?? 0)}px; }`}</style>
       )}
       <Ribbon
+        {...(docsPlatform().window.requestExpand !== null
+          ? {
+              trailingActions: (
+                <button
+                  className="ribbon-tab"
+                  // English only: adding a key across all nineteen locale maps for
+                  // one tooltip was not worth it. Translate when it earns its place.
+                  title={hostExpanded ? 'Restore the editor pane' : 'Expand the editor to the full window'}
+                  onClick={() => docsPlatform().window.requestExpand?.()}
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    {hostExpanded ? (
+                      <>
+                        <polyline points="4 14 10 14 10 20" />
+                        <polyline points="20 10 14 10 14 4" />
+                        <line x1="14" y1="10" x2="21" y2="3" />
+                        <line x1="3" y1="21" x2="10" y2="14" />
+                      </>
+                    ) : (
+                      <>
+                        <polyline points="15 3 21 3 21 9" />
+                        <polyline points="9 21 3 21 3 15" />
+                        <line x1="21" y1="3" x2="14" y2="10" />
+                        <line x1="3" y1="21" x2="10" y2="14" />
+                      </>
+                    )}
+                  </svg>
+                </button>
+              ),
+            }
+          : {})}
         quickActions={quickActions}
         editor={editor}
         formatState={formatState}
@@ -2498,7 +2660,6 @@ export function App() {
         blocks={doc?.parsed.blocks ?? EMPTY_BLOCKS}
         styles={ribbonStyles}
         docDefaults={doc?.parsed.docDefaults}
-        showAi={showAi}
         section={sections[activeSection]?.settings ?? section}
         activeSection={sections.length > 1 ? activeSection : null}
         pageColor={pageColor}
@@ -2538,24 +2699,22 @@ export function App() {
       />
 
       <div className={`workspace ${darkCanvas ? 'workspace-dark' : ''}`}>
-        {doc && (
-          <div className={`ai-dock${showAi ? '' : ' collapsed'}`}>
-            {/* always mounted: collapse must not drop state or in-flight runs */}
-            <AiPanel
-              key={aiPanelKey}
-              editor={editor}
-              blocks={doc.parsed.blocks}
-              settings={settings}
-              docEmpty={wordCount === 0}
-              numIdFallback={
-                doc.isBlank ? { bullet: BLANK_BULLET_NUM_ID, ordered: BLANK_ORDERED_NUM_ID } : null
-              }
-              preset={aiPreset}
-              open={showAi}
-              onExpand={() => setShowAi(true)}
-              onCollapse={() => setShowAi(false)}
-            />
-          </div>
+        {/* SamuGen: the AI dock is stripped — AI lives in the host app's chat panel. */}
+        {doc && docsPlatform().window.requestSelectionAction !== null && (
+          <SelectionAiMenu
+            editor={editor}
+            firedKey={selectionAiFiredKey}
+            onFired={setSelectionAiFiredKey}
+            onAction={(payload) => {
+              selectionAiRangeRef.current = payload.range
+              docsPlatform().window.requestSelectionAction?.(
+                payload.action,
+                payload.text,
+                payload.rect,
+                payload.instruction,
+              )
+            }}
+          />
         )}
         {doc && showFind && <FindPanel editor={editor} onClose={() => setShowFind(false)} />}
         {doc && showNav && <NavPane editor={editor} doc={editor.state.doc} />}
@@ -2869,10 +3028,6 @@ export function App() {
           onParagraphDialog={() => setShowParaDialog(true)}
           onLink={() => setShowLinkModal(true)}
           onNewComment={startNewComment}
-          onAiPreset={(text) => {
-            setShowAi(true)
-            setAiPreset({ text, nonce: Date.now(), autoRun: true })
-          }}
           onRestartNumbering={restartNumbering}
           onContinueNumbering={continueNumbering}
           onUpdateFields={updateFields}

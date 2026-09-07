@@ -361,6 +361,15 @@ export function createWebDocsWindowPort(
     },
     onTeardown: () => () => {},
     onMenuCommand: () => () => {},
+    // Only a shell-hosted frame has a host to be asked by.
+    onToolCall: frame !== null ? (run) => frame.onToolCall(run) : null,
+    notifyDocumentChanged: frame !== null ? () => frame.notifyDocumentChanged() : null,
+    requestExpand: frame !== null ? () => frame.requestExpand() : null,
+    requestSelectionAction:
+      frame !== null
+        ? (action, text, rect, instruction) =>
+            frame.requestSelectionAction(action, text, rect, instruction)
+        : null,
   }
 }
 

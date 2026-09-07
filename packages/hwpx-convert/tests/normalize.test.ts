@@ -194,8 +194,16 @@ describe('normalizeHwpxHtml', () => {
     })
   })
 
-  it('drops images and counts them', () => {
+  it('keeps embedded images as their own blocks', () => {
     const input = '<p><span><img src="data:image/png;base64,AAAA"/></span>text</p>'
+    const { html, align, droppedImages } = normalizeHwpxHtml(input, [body()])
+    expect(html).toBe('<p>text</p><img src="data:image/png;base64,AAAA">')
+    expect(align).toEqual([null, null])
+    expect(droppedImages).toBe(0)
+  })
+
+  it('drops images without embedded data and counts them', () => {
+    const input = '<p><img src="missing.png"/>text</p>'
     const { html, droppedImages } = normalizeHwpxHtml(input, [body()])
     expect(html).toBe('<p>text</p>')
     expect(droppedImages).toBe(1)

@@ -111,6 +111,7 @@ function stripLeadingMarker(el: Element, ordered: boolean): void {
 
 interface InlineState {
   droppedImages: number
+  images: string[]
 }
 
 /** Serialize a node's children to restricted inline HTML. */
@@ -128,7 +129,9 @@ function inlineHtml(node: Element, state: InlineState): string {
       continue
     }
     if (tag === 'img') {
-      state.droppedImages += 1
+      const src = child.attribs?.src ?? ''
+      if (src.startsWith('data:image/')) state.images.push(src)
+      else state.droppedImages += 1
       continue
     }
     if (tag === 'a') {
@@ -294,10 +297,18 @@ export function normalizeHwpxHtml(html: string, info: readonly ParagraphInfo[]):
   const blocks = (doc.children as ChildNode[]).filter(isTag)
   const roles: readonly ParagraphInfo[] = info.length === blocks.length ? info : []
 
-  const state: InlineState = { droppedImages: 0 }
+  const state: InlineState = { droppedImages: 0, images: [] }
   const out: string[] = []
   const align: Array<'center' | 'right' | 'justify' | null> = []
   const lists = new ListBuilder()
+
+  const flushImages = (): void => {
+    for (const src of state.images) {
+      out.push(`<img src="${escapeHtml(src)}">`)
+      align.push(null)
+    }
+    state.images = []
+  }
 
   /** Close any open list before a non-list block joins the output. */
   const closeList = (): void => {
@@ -325,12 +336,15 @@ export function normalizeHwpxHtml(html: string, info: readonly ParagraphInfo[]):
         out.push(table)
         align.push(null)
       }
+      flushImages()
       return
     }
 
     if (role.kind === 'list') {
       stripLeadingMarker(block, role.ordered)
       const inner = inlineHtml(block, state)
+      state.droppedImages += state.images.length
+      state.images = []
       // An empty list paragraph is spacing, not an item.
       if (inner.trim()) {
         lists.add(inner, role.ordered, role.level)
@@ -343,7 +357,10 @@ export function normalizeHwpxHtml(html: string, info: readonly ParagraphInfo[]):
     closeList()
     const inner = inlineHtml(block, state)
     // Blocks with no content are dropped rather than emitted empty.
-    if (!inner.trim()) return
+    if (!inner.trim()) {
+      flushImages()
+      return
+    }
 
     if (role.kind === 'heading') {
       out.push(`<h${role.level}>${inner}</h${role.level}>`)
@@ -351,6 +368,7 @@ export function normalizeHwpxHtml(html: string, info: readonly ParagraphInfo[]):
       out.push(`<p>${inner}</p>`)
     }
     align.push(entry?.align ?? null)
+    flushImages()
   })
 
   closeList()
