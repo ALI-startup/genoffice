@@ -1,6 +1,8 @@
 :root {
-  --word-blue: #185abd;
-  --word-blue-dark: #124a9e;
+  /* SamuGen's brand blue, the colour of its wordmark and logo, in place of
+     Word's #185abd -- the shell hosts this editor, so the accent follows it. */
+  --word-blue: #387fc1;
+  --word-blue-dark: #2d6699;
   --word-heading: #2f5496;
   --surface: #ffffff;
   --chrome-bg: #ffffff;
@@ -197,6 +199,10 @@ button {
 .ribbon-tab-file:hover,
 .ribbon-tab-file.open {
   background: var(--word-blue-dark);
+  /* The button is also a .ribbon-tab, whose :hover paints the label with the
+     accent colour -- on this button that is the background, so the label
+     vanished. It stays white in every state. */
+  color: #fff;
 }
 
 .file-tab-wrap {
@@ -1694,6 +1700,8 @@ th.cell-rev-del {
   flex: 1;
   min-height: 0;
   background: var(--canvas);
+  /* Set by the host's `host:set_inset`: the strip its chat overlay covers. */
+  margin-right: var(--host-inset-right, 0px);
 }
 
 .editor-scroll {
@@ -5121,6 +5129,7 @@ body.docs-crop-active
 /* ================= status bar ================= */
 
 .status-bar {
+  margin-right: var(--host-inset-right, 0px);
   flex-shrink: 0;
   display: flex;
   justify-content: space-between;

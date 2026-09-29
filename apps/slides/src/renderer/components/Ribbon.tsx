@@ -699,6 +699,7 @@ function RbCheck({
 
 export function Ribbon({
   hasDoc,
+  trailingActions,
   deckEmpty,
   dirty,
   editing,
@@ -1369,6 +1370,7 @@ export function Ribbon({
           </button>
         )}
         <span className="ribbon-tabs-spacer" />
+        {trailingActions}
       </div>
 
       <div className="ribbon-body" ref={bodyRef}>

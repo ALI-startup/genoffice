@@ -97,6 +97,7 @@ export const DOCUMENT_FILE_TYPES: FilePickerAcceptType[] = [
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
       'application/hwp+zip': ['.hwpx'],
       'application/x-hwp': ['.hwp'],
+      'text/markdown': ['.md', '.markdown'],
     },
   },
 ]

@@ -695,6 +695,13 @@ function tableElementToModel(el: Element): TableModel | null {
   const table: TableModel = { rows }
   const widths = colgroupWidthsTwips(el)
   if (widths?.length === gridCols) table.colWidthsTwips = widths
+  // A fragment often has no widths to give (markdown tables have none), and
+  // without a grid `table-layout: fixed` takes its columns from whatever row it
+  // finds — including the paginator's `colspan=1000` page-gap row, which squeezes
+  // every real column down to a sliver. An even grid keeps that row harmless.
+  else if (gridCols > 0) {
+    table.colWidthsPct = Array.from({ length: gridCols }, () => 100 / gridCols)
+  }
   return table
 }
 

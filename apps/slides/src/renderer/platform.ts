@@ -1,3 +1,5 @@
+import type { OpenResult } from '../shared/ipc'
+import type { ToolCallOutcome } from '@samugen/platform-web'
 /**
  * slides' platform slot: the one place the renderer names the host capabilities it needs, and the
  * only thing renderer code is allowed to reach the host through.
@@ -117,7 +119,15 @@ export type SlidesFilePort = Pick<
   | 'openPptxPath'
   | 'save'
   | 'saveAs'
->
+> & {
+  /**
+   * Open a deck the host hands over as bytes (a web shell's store, not a file the user
+   * picked). Absent on a host whose documents always come from a picker.
+   */
+  openPptxBytes?: (bytes: Uint8Array, name: string, fitWidthPx: number) => Promise<OpenResult>
+  /** The open deck's current bytes, as a save would write them; null with no deck open. */
+  currentBytes?: () => Promise<Uint8Array | null>
+}
 
 /** The in-app clipboard: a slide or a set of elements copied here and pasted back here. */
 export type SlidesDeckClipboardPort = Pick<
@@ -142,7 +152,17 @@ export type SlidesWindowPort = Pick<
   | 'onRenamed'
   | 'reportCloseSaveResult'
   | 'setAutoSavePref'
->
+> & {
+  /**
+   * Register the one handler that runs a host's tool call against this deck (`host:open_bytes`
+   * and friends). Absent when nothing hosts this page in a frame.
+   */
+  onToolCall?: (run: (call: { name: string; input: unknown }) => Promise<ToolCallOutcome>) => void
+  /** Ask the host for the whole window, or to give it back. Absent without a host. */
+  requestExpand?: () => void
+  /** Hand the host a menu item it owns, such as `close-editor`. Absent without a host. */
+  requestHostAction?: (action: string) => void
+}
 
 /** The UI language: the current one, switching it, and every other editor hearing about it. */
 export type SlidesLanguagePort = Pick<

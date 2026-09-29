@@ -229,6 +229,9 @@ export function App() {
   const zoomBoxRef = useRef<HTMLDivElement | null>(null)
   const [scaleBox, setScaleBox] = useState<{ w: number; h: number } | null>(null)
   const [dirty, setDirty] = useState(false)
+  // Whether the host gave this frame the whole window; only the host can say, so it
+  // answers our expand request through `host:set_expanded`.
+  const [hostExpanded, setHostExpanded] = useState(false)
   const [status, setStatus] = useState('')
   // Status messages auto-dismiss after 4s: operation feedback needs only a brief showing; persistent info (page number/file name) lives on the left and in the title bar
   useEffect(() => {
@@ -469,14 +472,25 @@ export function App() {
   }, [slide, fitZoom])
 
   // measure the stage content's unscaled layout size (offsetWidth ignores the
-  // transform); ruler/slide-size changes are the only things that alter it
+  // transform); ruler/slide-size changes are the only things that alter it -- except
+  // a host showing this page after it booted hidden (display: none measures as 0×0),
+  // which the observer catches without the deps ever changing
   useLayoutEffect(() => {
     const el = stageScaleRef.current
     if (!el) {
       setScaleBox(null)
       return
     }
-    setScaleBox({ w: el.offsetWidth, h: el.offsetHeight })
+    const measure = () =>
+      setScaleBox((prev) =>
+        prev && prev.w === el.offsetWidth && prev.h === el.offsetHeight
+          ? prev
+          : { w: el.offsetWidth, h: el.offsetHeight },
+      )
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [slide?.widthPx, slide?.heightPx, showRuler])
 
   // On container size changes (window/sidebar/thumbnail toggles): follow with a re-fit while in fit
@@ -764,6 +778,59 @@ export function App() {
         void newBlank()
       })
     return off
+  }, [applyOpen, newBlank])
+
+  // The host's tools, when a web shell hosts this page in a frame: it hands decks over
+  // as bytes and takes them back the same way, and tells us about the pane it put us in.
+  useEffect(() => {
+    const register = slidesWindow().onToolCall
+    if (!register) return
+    register(async (call) => {
+      if (call.name === 'host:open_bytes') {
+        const input = (call.input ?? {}) as { base64?: unknown; name?: unknown }
+        if (typeof input.base64 !== 'string' || input.base64 === '') {
+          return { ok: false, output: 'host:open_bytes needs base64 deck bytes.' }
+        }
+        const open = slidesFile().openPptxBytes
+        if (!open) return { ok: false, output: 'This host cannot open bytes.' }
+        const binary = atob(input.base64)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        const name =
+          typeof input.name === 'string' && input.name !== '' ? input.name : t('appUntitledPresentation')
+        applyOpen(await open(bytes, name, FIT_WIDTH))
+        return { ok: true, output: `Opened ${name}.` }
+      }
+      if (call.name === 'host:get_bytes') {
+        const bytes = await slidesFile().currentBytes?.()
+        if (!bytes) return { ok: false, output: 'No deck is open.' }
+        let binary = ''
+        for (const byte of bytes) binary += String.fromCharCode(byte)
+        return { ok: true, output: btoa(binary) }
+      }
+      if (call.name === 'host:new_document') {
+        await newBlank()
+        return { ok: true, output: 'Blank deck.' }
+      }
+      if (call.name === 'host:set_expanded') {
+        const input = (call.input ?? {}) as { expanded?: unknown }
+        setHostExpanded(input.expanded === true)
+        return { ok: true, output: input.expanded === true ? 'Expanded.' : 'Restored.' }
+      }
+      // The host lays its chat over our right edge, below the ribbon, so the ribbon keeps
+      // the full window width. Same contract as the docs app.
+      if (call.name === 'host:set_inset') {
+        const input = (call.input ?? {}) as { right?: unknown }
+        const right = typeof input.right === 'number' && input.right > 0 ? input.right : 0
+        document.documentElement.style.setProperty('--host-inset-right', `${right}px`)
+        // The stage fits the slide to its own box on window resize; a margin change
+        // moves that box just the same, so say so.
+        window.dispatchEvent(new Event('resize'))
+        const ribbon = document.querySelector('.ribbon')
+        return { ok: true, output: String(ribbon?.getBoundingClientRect().height ?? 0) }
+      }
+      return { ok: false, output: `Unknown tool: ${call.name}` }
+    })
   }, [applyOpen, newBlank])
 
   // File renamed externally (shell Home list rename) → sync the title-bar path (content unchanged, dirty untouched)
@@ -2123,6 +2190,67 @@ export function App() {
     <div className="app">
       <Ribbon
         hasDoc={!!slide}
+        {...(slidesWindow().requestExpand
+          ? {
+              trailingActions: (
+                <>
+                  <button
+                    className="ribbon-tab"
+                    title={hostExpanded ? 'Restore the editor pane' : 'Expand the editor to the full window'}
+                    onClick={() => slidesWindow().requestExpand?.()}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      {hostExpanded ? (
+                        <>
+                          <polyline points="4 14 10 14 10 20" />
+                          <polyline points="20 10 14 10 14 4" />
+                          <line x1="14" y1="10" x2="21" y2="3" />
+                          <line x1="3" y1="21" x2="10" y2="14" />
+                        </>
+                      ) : (
+                        <>
+                          <polyline points="15 3 21 3 21 9" />
+                          <polyline points="9 21 3 21 3 15" />
+                          <line x1="21" y1="3" x2="14" y2="10" />
+                          <line x1="3" y1="21" x2="10" y2="14" />
+                        </>
+                      )}
+                    </svg>
+                  </button>
+                  {slidesWindow().requestHostAction && (
+                    <button
+                      className="ribbon-tab"
+                      title="Close the editor pane"
+                      onClick={() => slidesWindow().requestHostAction?.('close-editor')}
+                    >
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 4l8 8M12 4l-8 8" />
+                      </svg>
+                    </button>
+                  )}
+                </>
+              ),
+            }
+          : {})}
         deckEmpty={deckEmpty}
         dirty={dirty}
         editing={!!editing || !!editingCell}

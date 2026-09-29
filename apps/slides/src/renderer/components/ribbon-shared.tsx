@@ -164,6 +164,8 @@ export function Group({
 }
 
 export interface Props {
+  /** Controls a host adds at the right end of the tab row (expand, close). */
+  trailingActions?: ReactNode
   hasDoc: boolean
   /** True when no slide has real content — the one-click AI actions grey out then */
   deckEmpty: boolean

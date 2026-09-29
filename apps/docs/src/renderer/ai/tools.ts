@@ -467,6 +467,12 @@ function executeSyncTool(
       }
       if (nodes.length === 0)
         return fail(t('aiSumInsertContent'), 'html did not parse into any content blocks')
+      // A host insert is something the user asked for in the shell's own chat, so it
+      // goes in plainly -- the aiChanged highlight is a review cue for this app's
+      // agent, and nothing clears it on a host that ships no AI dock.
+      if (call.id === 'host') {
+        nodes = nodes.map((n) => ({ ...n, attrs: { ...n.attrs, aiChanged: false } }))
+      }
       const count = editor.state.doc.childCount
       if (isBlankDocument(editor)) {
         // the blank template's single empty paragraph gets replaced

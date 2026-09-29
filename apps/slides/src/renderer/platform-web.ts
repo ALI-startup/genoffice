@@ -315,6 +315,24 @@ export function createWebSlidesFilePort(
 
     consumePendingOpen: async () => null,
 
+    // Bytes from the host's own store: no ref, so a save has to name a destination first.
+    openPptxBytes: async (bytes, name, fitWidthPx) => {
+      const opened = await openPptx(bytes)
+      sessionSlot.open('', opened, fitWidthPx)
+      return {
+        path: '',
+        name,
+        slides: buildAllRenderSlides(opened, fitWidthPx),
+        size: { cx: opened.deck.size.cx, cy: opened.deck.size.cy },
+        ...(deckDefaultFont(opened) ? { defaultFont: deckDefaultFont(opened) } : {}),
+      }
+    },
+
+    currentBytes: async () => {
+      const current = session()
+      return current ? savePptx(current.opened) : null
+    },
+
     newBlank: async (fitWidthPx) => {
       const opened = await openPptx(await createBlankPptx())
       sessionSlot.open('', opened, fitWidthPx)
@@ -488,6 +506,13 @@ export function createWebSlidesWindowPort(
     reportCloseSaveResult: (ok) => frame?.reportCloseSave(ok),
     onOpened: () => () => {},
     onRenamed: () => () => {},
+    ...(frame !== null
+      ? {
+          onToolCall: (run: Parameters<FrameChildLink['onToolCall']>[0]) => frame.onToolCall(run),
+          requestExpand: () => frame.requestExpand(),
+          requestHostAction: (action: string) => frame.requestHostAction(action),
+        }
+      : {}),
   }
 }
 

@@ -717,6 +717,8 @@ button {
   display: flex;
   overflow: hidden;
   background: var(--canvas);
+  /* Set by the host's `host:set_inset`: the strip its chat overlay covers. */
+  margin-right: var(--host-inset-right, 0px);
 }
 
 .slide-list {
@@ -1057,6 +1059,7 @@ body.vib .slide-list {
 /* ================= status bar ================= */
 
 .status-bar {
+  margin-right: var(--host-inset-right, 0px);
   flex-shrink: 0;
   display: flex;
   justify-content: space-between;

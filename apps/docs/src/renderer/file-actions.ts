@@ -57,6 +57,7 @@ import {
   resolveImageSizes,
   serializeRangeToHtml,
 } from './ai/protocol'
+import { htmlToMarkdown } from './markdown'
 import { isDocDirty } from './doc-dirty'
 import { createSaveSerializer } from './save-until-persisted'
 import { checkMissingFonts, collectDocFonts } from './font-check'
@@ -446,16 +447,20 @@ export async function exportHwpx(ctx: FileActionContext): Promise<void> {
 }
 
 /** Hand the document to the user's downloads. */
-/** Download the document as `.html` or `.txt` (browser hosts only; the download port knows only .docx/.hwpx). */
-export function downloadText(ctx: FileActionContext, ext: 'html' | 'txt'): void {
+/** Download the document as `.html`, `.md` or `.txt` (browser hosts only; the download port knows only .docx/.hwpx). */
+export function downloadText(ctx: FileActionContext, ext: 'html' | 'md' | 'txt'): void {
   const { doc, editor } = ctx
   if (!doc || !editor) return
   const pmDoc = editor.state.doc
+  const html = () => serializeRangeToHtml(editor, 0, pmDoc.childCount - 1, { images: true })
   const text =
     ext === 'html'
-      ? serializeRangeToHtml(editor, 0, pmDoc.childCount - 1, { images: true })
-      : pmDoc.textBetween(0, pmDoc.content.size, '\n')
-  const url = URL.createObjectURL(new Blob([text], { type: ext === 'html' ? 'text/html' : 'text/plain' }))
+      ? html()
+      : ext === 'md'
+        ? htmlToMarkdown(html())
+        : pmDoc.textBetween(0, pmDoc.content.size, '\n')
+  const mime = ext === 'html' ? 'text/html' : ext === 'md' ? 'text/markdown' : 'text/plain'
+  const url = URL.createObjectURL(new Blob([text], { type: mime }))
   const a = document.createElement('a')
   a.href = url
   a.download = doc.fileName.replace(/\.[^.]+$/, '') + '.' + ext

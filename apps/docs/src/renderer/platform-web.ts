@@ -39,6 +39,7 @@ import type {
 // is opaque and a picker hands back a handle rather than a type, so the name the
 // user chose from a filtered dialog is all there is, and it is enough.
 import { hwpxNameFor, isHwpName, isHwpxName } from '@samugen/hwpx-convert/formats'
+import { docxNameForMarkdown, isMarkdownName, markdownToHtml } from './markdown'
 
 /**
  * The one browser rule that shapes this host: `showSaveFilePicker` may only be called while the
@@ -112,6 +113,7 @@ export function createWebDocsFilePort(
     const bytes = await store.read(ref)
     if (isHwpxName(name)) return importHwpx(ref, name, bytes)
     if (isHwpName(name)) return importHwp(ref, name, bytes)
+    if (isMarkdownName(name)) return importMarkdown(ref, name, bytes)
     const data = toArrayBuffer(bytes)
     const hash = await sha256Hex(data)
     await remember(ref, hash)
@@ -138,6 +140,33 @@ export function createWebDocsFilePort(
     } catch (error) {
       await store.forget(ref).catch(() => {})
       throw error
+    }
+  }
+
+  /**
+   * Read a picked `.md` as an unsaved document: a save encodes docx, so there is no
+   * writing back to the markdown file it came from.
+   */
+  const importMarkdown = async (
+    ref: DocumentRef,
+    name: string,
+    bytes: Uint8Array,
+  ): Promise<OpenOutcome> => {
+    try {
+      return {
+        kind: 'import',
+        imported: {
+          html: markdownToHtml(new TextDecoder().decode(bytes)),
+          align: [],
+          droppedImages: 0,
+          sourceName: name,
+          name: docxNameForMarkdown(name),
+          ref: null,
+          format: 'docx',
+        },
+      }
+    } finally {
+      await store.forget(ref).catch(() => {})
     }
   }
 

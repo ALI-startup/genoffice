@@ -72,7 +72,7 @@ import { useShallowStable, useStableCallbacks } from './use-stable'
 import { FindPanel } from './components/FindPanel'
 import { Ribbon } from './components/Ribbon'
 import { computeFormatState } from './components/ribbon-format-state'
-import { IconRedo, IconSave, IconUndo } from './components/icons'
+import { IconClose, IconRedo, IconSave, IconUndo } from './components/icons'
 import {
   LinkInsertModal,
   insertImageFromDataUrl,
@@ -268,9 +268,9 @@ export function App() {
     null,
   )
   const [status, setStatus] = useState('')
-  // SamuGen: 80% by default — the editor is hosted in a side pane, not a full
+  // SamuGen: 90% by default — the editor is hosted in a side pane, not a full
   // window, so a whole page only fits at less than 100%.
-  const [zoom, setZoom] = useState(100)
+  const [zoom, setZoom] = useState(90)
   /** Whether the host has given this frame the whole window; it tells us. */
   const [hostExpanded, setHostExpanded] = useState(false)
   const [darkCanvas, setDarkCanvas] = useState(false)
@@ -929,6 +929,17 @@ export function App() {
         setHostExpanded(input.expanded === true)
         return { ok: true, output: input.expanded === true ? 'Expanded.' : 'Restored.' }
       }
+      // The host lays its chat over our right edge, below the ribbon, so the ribbon
+      // keeps the full window width. We give the workspace and status bar that much
+      // right margin and tell the host how tall the ribbon is, so it knows where
+      // the overlay may start.
+      if (call.name === 'host:set_inset') {
+        const input = (call.input ?? {}) as { right?: unknown }
+        const right = typeof input.right === 'number' && input.right > 0 ? input.right : 0
+        document.documentElement.style.setProperty('--host-inset-right', `${right}px`)
+        const ribbon = document.querySelector('.ribbon')
+        return { ok: true, output: String(ribbon?.getBoundingClientRect().height ?? 0) }
+      }
       // The host's back button: bring the selection menu back for the selection
       // it was fired on, so the user can pick a different action.
       if (call.name === 'host:reopen_selection_menu') {
@@ -1404,6 +1415,7 @@ export function App() {
             ...(canExportHwpx ? [{ label: 'HWPX', run: exportHwpx }] : []),
             ...(printPort ? [{ label: 'PDF', run: printPages }] : []),
             { label: 'HTML', run: () => downloadText(fileCtxRef.current, 'html') },
+            { label: 'MARKDOWN', run: () => downloadText(fileCtxRef.current, 'md') },
             { label: 'TEXT', run: () => downloadText(fileCtxRef.current, 'txt') },
           ]
         : null,
@@ -2630,41 +2642,52 @@ export function App() {
         {...(docsPlatform().window.requestExpand !== null
           ? {
               trailingActions: (
-                <button
-                  className="ribbon-tab"
-                  // English only: adding a key across all nineteen locale maps for
-                  // one tooltip was not worth it. Translate when it earns its place.
-                  title={hostExpanded ? 'Restore the editor pane' : 'Expand the editor to the full window'}
-                  onClick={() => docsPlatform().window.requestExpand?.()}
-                >
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
+                <>
+                  <button
+                    className="ribbon-tab"
+                    // English only: adding a key across all nineteen locale maps for
+                    // one tooltip was not worth it. Translate when it earns its place.
+                    title={hostExpanded ? 'Restore the editor pane' : 'Expand the editor to the full window'}
+                    onClick={() => docsPlatform().window.requestExpand?.()}
                   >
-                    {hostExpanded ? (
-                      <>
-                        <polyline points="4 14 10 14 10 20" />
-                        <polyline points="20 10 14 10 14 4" />
-                        <line x1="14" y1="10" x2="21" y2="3" />
-                        <line x1="3" y1="21" x2="10" y2="14" />
-                      </>
-                    ) : (
-                      <>
-                        <polyline points="15 3 21 3 21 9" />
-                        <polyline points="9 21 3 21 3 15" />
-                        <line x1="21" y1="3" x2="14" y2="10" />
-                        <line x1="3" y1="21" x2="10" y2="14" />
-                      </>
-                    )}
-                  </svg>
-                </button>
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      {hostExpanded ? (
+                        <>
+                          <polyline points="4 14 10 14 10 20" />
+                          <polyline points="20 10 14 10 14 4" />
+                          <line x1="14" y1="10" x2="21" y2="3" />
+                          <line x1="3" y1="21" x2="10" y2="14" />
+                        </>
+                      ) : (
+                        <>
+                          <polyline points="15 3 21 3 21 9" />
+                          <polyline points="9 21 3 21 3 15" />
+                          <line x1="21" y1="3" x2="14" y2="10" />
+                          <line x1="3" y1="21" x2="10" y2="14" />
+                        </>
+                      )}
+                    </svg>
+                  </button>
+                  {docsPlatform().window.requestHostAction !== null && (
+                    <button
+                      className="ribbon-tab"
+                      title="Close the editor pane"
+                      onClick={() => docsPlatform().window.requestHostAction?.('close-editor')}
+                    >
+                      <IconClose size={15} />
+                    </button>
+                  )}
+                </>
               ),
             }
           : {})}
@@ -2717,15 +2740,6 @@ export function App() {
         }
         onDownload={canDownload ? ribbonActions.onDownload : null}
         downloads={downloads}
-        hostTabs={
-          docsPlatform().window.requestHostAction !== null
-            ? ['Extensions', 'Code'].map((label) => ({
-                label,
-                run: ({ left, top, width, height }) =>
-                  docsPlatform().window.requestHostAction?.(label.toLowerCase(), { left, top, width, height }),
-              }))
-            : null
-        }
       />
 
       <div className={`workspace ${darkCanvas ? 'workspace-dark' : ''}`}>
