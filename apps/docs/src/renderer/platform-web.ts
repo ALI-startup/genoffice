@@ -52,6 +52,13 @@ export interface UserActivationProbe {
 /** Said when a `.hwp` is picked and there is no converter behind it. */
 const HWP_UNAVAILABLE = 'HWP conversion is not available here; save it as .hwpx'
 
+/** Said when a `.pdf` is picked outside the shell, which is what converts it. */
+const PDF_UNAVAILABLE = 'PDF files can only be opened inside SamuGen'
+
+function isPdfName(name: string): boolean {
+  return /\.pdf$/i.test(name)
+}
+
 /** Ask the user whether to overwrite a document another program has changed since it was opened. */
 export interface ConfirmOverwrite {
   (): boolean
@@ -94,6 +101,8 @@ export function createWebDocsFilePort(
   confirmOverwrite: ConfirmOverwrite,
   /** Reaches the `.hwp` → `.hwpx` service. */
   hwp: WebHwpConvertPort | null = null,
+  /** The shell link, which converts PDFs for us. */
+  frame: FrameChildLink | null = null,
 ): DocsFilePort {
   /** What the file looked like the last time this host read or wrote it, per ref. */
   const disk = new Map<DocumentRef, DiskFileState>()
@@ -109,8 +118,9 @@ export function createWebDocsFilePort(
   }
 
   /** Read a document the store has already granted us, as the renderer wants it. */
-  const load = async (ref: DocumentRef, name: string): Promise<OpenOutcome> => {
+  const load = async (ref: DocumentRef, name: string): Promise<OpenOutcome | null> => {
     const bytes = await store.read(ref)
+    if (isPdfName(name)) return openPdf(ref, name, bytes)
     if (isHwpxName(name)) return importHwpx(ref, name, bytes)
     if (isHwpName(name)) return importHwp(ref, name, bytes)
     if (isMarkdownName(name)) return importMarkdown(ref, name, bytes)
@@ -168,6 +178,14 @@ export function createWebDocsFilePort(
     } finally {
       await store.forget(ref).catch(() => {})
     }
+  }
+
+  /** Hand a picked `.pdf` to the shell, which loads the converted result back in. */
+  const openPdf = async (ref: DocumentRef, name: string, bytes: Uint8Array): Promise<null> => {
+    await store.forget(ref).catch(() => {})
+    if (!frame) throw new Error(PDF_UNAVAILABLE)
+    frame.requestOpenFile(name, toArrayBuffer(bytes))
+    return null
   }
 
   /** Convert a picked `.hwp` and hand the result over as an unsaved document. */
@@ -432,6 +450,7 @@ export function createWebDocsPlatform(deps: WebDocsPlatformDeps): DocsPlatform {
       deps.hasUserActivation,
       deps.confirmOverwrite,
       deps.hwp ?? null,
+      deps.frame ?? null,
     ),
     // The four capabilities a browser cannot back.
     tabs: null,

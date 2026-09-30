@@ -83,7 +83,8 @@ export function createShellFrameLink(
       message.kind === 'document-changed' ||
       message.kind === 'expand-request' ||
       message.kind === 'host-action' ||
-      message.kind === 'selection-action'
+      message.kind === 'selection-action' ||
+      message.kind === 'open-file'
     ) {
       return
     }

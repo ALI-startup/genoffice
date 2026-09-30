@@ -111,6 +111,14 @@ export type FrameToShellMessage =
       instruction?: string
       rect: { left: number; top: number; width: number; height: number }
     }
+  | {
+      protocol: typeof FRAME_PROTOCOL
+      /** The user opened a file only the host can convert (a PDF). Fire-and-forget. */
+      kind: 'open-file'
+      frameId: string
+      name: string
+      bytes: ArrayBuffer
+    }
 
 /** The parts of a `MessageEvent` the validators read. */
 export interface FrameMessageLike {
@@ -186,6 +194,9 @@ export function parseFrameToShell(
         rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
       }
     }
+    case 'open-file':
+      if (!isNonEmptyString(data.name) || !(data.bytes instanceof ArrayBuffer)) return null
+      return { protocol: FRAME_PROTOCOL, kind: 'open-file', frameId: data.frameId, name: data.name, bytes: data.bytes }
     case 'close-check-result':
       if (!isNonEmptyString(data.requestId) || typeof data.dirty !== 'boolean') return null
       return {

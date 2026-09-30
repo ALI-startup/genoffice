@@ -98,6 +98,8 @@ export const DOCUMENT_FILE_TYPES: FilePickerAcceptType[] = [
       'application/hwp+zip': ['.hwpx'],
       'application/x-hwp': ['.hwp'],
       'text/markdown': ['.md', '.markdown'],
+      // Converted by the shell, so only a shell-hosted frame can open it.
+      'application/pdf': ['.pdf'],
     },
   },
 ]

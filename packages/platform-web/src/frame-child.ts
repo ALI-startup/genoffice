@@ -47,6 +47,8 @@ export interface FrameChildLink {
     rect: { left: number; top: number; width: number; height: number },
     instruction?: string,
   ): void
+  /** Hand the shell a file only it can convert; it answers with `host:load_document`. */
+  requestOpenFile(name: string, bytes: ArrayBuffer): void
   /** Stop listening. */
   dispose(): void
 }
@@ -202,6 +204,9 @@ export function createFrameChildLink(
         ...(instruction !== undefined && instruction !== '' ? { instruction } : {}),
         rect,
       })
+    },
+    requestOpenFile(name: string, bytes: ArrayBuffer): void {
+      post({ protocol: FRAME_PROTOCOL, kind: 'open-file', frameId, name, bytes })
     },
     dispose(): void {
       env.removeEventListener('message', onMessage)
