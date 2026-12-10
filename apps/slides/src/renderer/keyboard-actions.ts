@@ -49,11 +49,10 @@ export function handleGlobalKeydown(ctx: ActionCtx, e: KeyboardEvent): void {
     ctx.setFindOpen(true)
     return
   }
-  // ⌘P print
+  // ⌘P: print is disabled (the hidden print frame hangs the editor); swallow the browser's own print
   if (mod && !e.altKey && !e.shiftKey && (e.key === 'p' || e.key === 'P')) {
     if (editing || inField) return
     e.preventDefault()
-    ctx.setPrintDlgOpen(true)
     return
   }
   // Zoom shortcut fallback

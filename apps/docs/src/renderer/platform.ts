@@ -15,7 +15,12 @@ export type DocumentRef = string
 
 /** A document the host handed over: the handle, what to call it, and its bytes. */
 export interface OpenedDocument {
-  ref: DocumentRef
+  /**
+   * Null for a document that arrived as bytes with no file behind it — the shell
+   * restoring the copy it keeps for a chat session. Saving one takes the pathless
+   * route (name it, then write), the same as a never-saved new document.
+   */
+  ref: DocumentRef | null
   /**
    * Display name, e.g. `report.docx`. The host supplies it because the renderer
    * cannot derive one from an opaque ref; it drives the title bar, the shell tab
@@ -48,8 +53,11 @@ export interface ImportedDocument {
   name: string
   /** The file this document saves over, or null when there is none to save over. */
   ref: DocumentRef | null
-  /** What an in-place save encodes. */
-  format: 'hwpx'
+  /**
+   * What an in-place save encodes. `docx` is the host-supplied case: content that
+   * arrived as HTML with no source file behind it, so it saves as a new document.
+   */
+  format: 'docx' | 'hwpx'
 }
 
 /** What an open request produced. */
@@ -155,6 +163,51 @@ export type DocsWindowPort = Pick<WindowPort, 'onCloseSaveRequest' | 'reportClos
   onTeardown(handler: () => void): () => void
   /** Commands dispatched from the host's application menu. */
   onMenuCommand(handler: (command: MenuCommand, payload?: string) => void): () => void
+  /**
+   * Register the runner for document tools the host asks for. Null on a host that
+   * never asks — the desktop shell has no such channel.
+   */
+  onToolCall:
+    ((run: (call: { name: string; input: unknown }) => Promise<ToolCallOutcome>) => void) | null
+  /**
+   * Tell the host the document changed, for a host that keeps documents of its own
+   * (the shell stores one per chat session). Null on a host that does not.
+   */
+  notifyDocumentChanged: (() => void) | null
+  /**
+   * Ask the host to give this view the whole window, or hand it back. Null when
+   * there is no host to ask — the frame then shows no such control at all.
+   */
+  requestExpand: (() => void) | null
+  /**
+   * Hand the host a menu item it owns, such as `create-template`. Null when there
+   * is no host — the item is then not offered.
+   */
+  requestHostAction:
+    | ((
+        action: string,
+        rect?: { left: number; top: number; width: number; height: number },
+      ) => void)
+    | null
+  /**
+   * Hand the host an AI action picked from the frame's selection menu. The host
+   * runs the generation and applies the result via `host:apply_at_selection`.
+   * Null when there is no host — the frame then shows no selection menu at all.
+   */
+  requestSelectionAction:
+    | ((
+        action: string,
+        text: string,
+        rect: { left: number; top: number; width: number; height: number },
+        instruction?: string,
+      ) => void)
+    | null
+}
+
+/** What a host-requested tool run hands back; mirrors `ToolExecution` in `ai/tools.ts`. */
+export interface ToolCallOutcome {
+  ok: boolean
+  output: string
 }
 
 /** One PDF fragment rendered by the host, as base64. */

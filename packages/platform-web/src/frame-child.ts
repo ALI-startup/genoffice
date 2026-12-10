@@ -23,8 +23,40 @@ export interface FrameChildLink {
   onCloseSave(run: () => void): void
   /** Report the outcome of the save the shell asked for. Extra calls are ignored. */
   reportCloseSave(ok: boolean): void
+  /**
+   * Register the handler that runs a document tool for the shell. Unlike the close
+   * handlers this one replies for itself, so several calls may be in flight at once.
+   */
+  onToolCall(run: (call: { name: string; input: unknown }) => Promise<ToolCallOutcome>): void
+  /**
+   * Tell the shell the document changed, so a host that persists documents itself
+   * knows to come and fetch them. Fire-and-forget; there is no reply.
+   */
+  notifyDocumentChanged(): void
+  /** Ask the shell to give this frame the whole window, or hand it back. */
+  requestExpand(): void
+  /** Tell the shell the user picked a menu item it owns; `rect` lets it anchor its UI to the item. */
+  requestHostAction(
+    action: string,
+    rect?: { left: number; top: number; width: number; height: number },
+  ): void
+  /** Tell the shell the user picked an AI action from the selection menu. */
+  requestSelectionAction(
+    action: string,
+    text: string,
+    rect: { left: number; top: number; width: number; height: number },
+    instruction?: string,
+  ): void
+  /** Hand the shell a file only it can convert; it answers with `host:load_document`. */
+  requestOpenFile(name: string, bytes: ArrayBuffer): void
   /** Stop listening. */
   dispose(): void
+}
+
+/** What a `tool-call` handler hands back. Mirrors `ToolExecution` from docs' `ai/tools.ts`. */
+export interface ToolCallOutcome {
+  ok: boolean
+  output: string
 }
 
 /** Read the shell-assigned frame id out of this page's URL. */
@@ -53,6 +85,7 @@ export function createFrameChildLink(
 
   let askDirty: (() => boolean) | null = null
   let runSave: (() => void) | null = null
+  let runTool: ((call: { name: string; input: unknown }) => Promise<ToolCallOutcome>) | null = null
   /** The close-save request awaiting a reply; one at a time, by construction. */
   let pendingSave: string | null = null
 
@@ -61,6 +94,23 @@ export function createFrameChildLink(
   const onMessage = (event: MessageEvent) => {
     const message = parseShellToFrame(event, env.origin)
     if (message === null) return
+    if (message.kind === 'tool-call') {
+      const { requestId, call } = message
+      const reply = (ok: boolean, output: string) =>
+        post({ protocol: FRAME_PROTOCOL, kind: 'tool-result', frameId, requestId, ok, output })
+      if (runTool === null) {
+        // Answer rather than let the shell wait out its deadline: a frame with no
+        // handler is not slow, it simply cannot run tools.
+        reply(false, 'This frame has no tool handler registered.')
+        return
+      }
+      // Errors become a failed result, never a rejection the shell cannot see.
+      runTool(call).then(
+        (outcome) => reply(outcome.ok, outcome.output),
+        (error: unknown) => reply(false, String(error)),
+      )
+      return
+    }
     if (message.kind === 'close-check') {
       // A throwing or unregistered predicate reports dirty: an extra prompt is
       // recoverable, a discarded document is not. Same rule as the unload guard.
@@ -123,6 +173,46 @@ export function createFrameChildLink(
       if (requestId === null) return
       pendingSave = null
       post({ protocol: FRAME_PROTOCOL, kind: 'close-save-result', frameId, requestId, ok })
+    },
+    onToolCall(run: (call: { name: string; input: unknown }) => Promise<ToolCallOutcome>): void {
+      runTool = run
+    },
+    notifyDocumentChanged(): void {
+      post({ protocol: FRAME_PROTOCOL, kind: 'document-changed', frameId })
+    },
+    requestExpand(): void {
+      post({ protocol: FRAME_PROTOCOL, kind: 'expand-request', frameId })
+    },
+    requestHostAction(
+      action: string,
+      rect?: { left: number; top: number; width: number; height: number },
+    ): void {
+      post({
+        protocol: FRAME_PROTOCOL,
+        kind: 'host-action',
+        frameId,
+        action,
+        ...(rect ? { rect } : {}),
+      })
+    },
+    requestSelectionAction(
+      action: string,
+      text: string,
+      rect: { left: number; top: number; width: number; height: number },
+      instruction?: string,
+    ): void {
+      post({
+        protocol: FRAME_PROTOCOL,
+        kind: 'selection-action',
+        frameId,
+        action,
+        text,
+        ...(instruction !== undefined && instruction !== '' ? { instruction } : {}),
+        rect,
+      })
+    },
+    requestOpenFile(name: string, bytes: ArrayBuffer): void {
+      post({ protocol: FRAME_PROTOCOL, kind: 'open-file', frameId, name, bytes })
     },
     dispose(): void {
       env.removeEventListener('message', onMessage)

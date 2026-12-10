@@ -111,6 +111,7 @@ function stripLeadingMarker(el: Element, ordered: boolean): void {
 
 interface InlineState {
   droppedImages: number
+  images: string[]
 }
 
 /** Serialize a node's children to restricted inline HTML. */
@@ -127,8 +128,11 @@ function inlineHtml(node: Element, state: InlineState): string {
       out += '<br>'
       continue
     }
+    if (tag === 'table') continue // emitted by cellHtml, not flattened into text
     if (tag === 'img') {
-      state.droppedImages += 1
+      const src = child.attribs?.src ?? ''
+      if (src.startsWith('data:image/')) state.images.push(src)
+      else state.droppedImages += 1
       continue
     }
     if (tag === 'a') {
@@ -153,7 +157,7 @@ function inlineHtml(node: Element, state: InlineState): string {
   return out
 }
 
-/** Cell content: one `<p>` per source paragraph, which the editor's table parser splits on. */
+/** Cell content: one `<p>` per source paragraph, which the editor's table parser splits on, then any nested tables. */
 function cellHtml(cell: Element, state: InlineState): string {
   const paras: string[] = []
   for (const child of cell.children as ChildNode[]) {
@@ -165,38 +169,57 @@ function cellHtml(cell: Element, state: InlineState): string {
   // Cells whose content is not wrapped in paragraphs fall back to the whole cell.
   if (paras.length === 0) {
     const inner = inlineHtml(cell, state)
-    return inner.trim() ? `<p>${inner}</p>` : ''
+    if (inner.trim()) paras.push(inner)
   }
-  return paras.map((p) => `<p>${p}</p>`).join('')
+  const nested: string[] = []
+  const findTables = (node: Element): void => {
+    for (const child of node.children as ChildNode[]) {
+      if (!isTag(child)) continue
+      if (child.name.toLowerCase() === 'table') nested.push(tableHtml(child, state))
+      else findTables(child)
+    }
+  }
+  findTables(cell)
+  return paras.map((p) => `<p>${p}</p>`).join('') + nested.join('')
 }
 
 function tableHtml(table: Element, state: InlineState): string {
-  const rows: Array<{ header: boolean; cells: string[] }> = []
+  type Cell = { spans: string; html: string }
+  const rows: Array<{ header: boolean; cells: Cell[] }> = []
   const collectRow = (tr: Element): void => {
-    const cells: string[] = []
+    const cells: Cell[] = []
     let header = false
     for (const cell of tr.children as ChildNode[]) {
       if (!isTag(cell)) continue
       const tag = cell.name.toLowerCase()
       if (tag !== 'td' && tag !== 'th') continue
       if (tag === 'th') header = true
-      cells.push(cellHtml(cell, state))
+      const spans = ['colspan', 'rowspan']
+        .filter((name) => Number(cell.attribs?.[name]) > 1)
+        .map((name) => ` ${name}="${Number(cell.attribs[name])}"`)
+        .join('')
+      cells.push({ spans, html: cellHtml(cell, state) })
     }
     if (cells.length > 0) rows.push({ header, cells })
   }
+  let colgroup = ''
   const walk = (node: Element): void => {
     for (const child of node.children as ChildNode[]) {
       if (!isTag(child)) continue
-      if (child.name.toLowerCase() === 'tr') collectRow(child)
-      else walk(child)
+      const tag = child.name.toLowerCase()
+      if (tag === 'tr') collectRow(child)
+      else if (tag === 'colgroup') {
+        const cols = (child.children as ChildNode[]).filter(isTag)
+        colgroup = `<colgroup>${cols.map((c) => `<col style="${c.attribs?.style ?? ''}">`).join('')}</colgroup>`
+      } else walk(child)
     }
   }
   walk(table)
   if (rows.length === 0) return ''
 
-  const renderRow = (row: { header: boolean; cells: string[] }): string => {
+  const renderRow = (row: { header: boolean; cells: Cell[] }): string => {
     const tag = row.header ? 'th' : 'td'
-    return `<tr>${row.cells.map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`
+    return `<tr>${row.cells.map((c) => `<${tag}${c.spans}>${c.html}</${tag}>`).join('')}</tr>`
   }
   // Only a genuine first-row header becomes <thead>; the editor's parser reads
   // header-ness off the first row's cell tags, so a mid-table header row must
@@ -204,9 +227,9 @@ function tableHtml(table: Element, state: InlineState): string {
   const [first, ...rest] = rows
   if (first.header) {
     const body = rest.map(renderRow).join('')
-    return `<table><thead>${renderRow(first)}</thead>${body ? `<tbody>${body}</tbody>` : ''}</table>`
+    return `<table>${colgroup}<thead>${renderRow(first)}</thead>${body ? `<tbody>${body}</tbody>` : ''}</table>`
   }
-  return `<table><tbody>${rows.map(renderRow).join('')}</tbody></table>`
+  return `<table>${colgroup}<tbody>${rows.map(renderRow).join('')}</tbody></table>`
 }
 
 /** An open list on the nesting stack. */
@@ -294,10 +317,18 @@ export function normalizeHwpxHtml(html: string, info: readonly ParagraphInfo[]):
   const blocks = (doc.children as ChildNode[]).filter(isTag)
   const roles: readonly ParagraphInfo[] = info.length === blocks.length ? info : []
 
-  const state: InlineState = { droppedImages: 0 }
+  const state: InlineState = { droppedImages: 0, images: [] }
   const out: string[] = []
   const align: Array<'center' | 'right' | 'justify' | null> = []
   const lists = new ListBuilder()
+
+  const flushImages = (): void => {
+    for (const src of state.images) {
+      out.push(`<img src="${escapeHtml(src)}">`)
+      align.push(null)
+    }
+    state.images = []
+  }
 
   /** Close any open list before a non-list block joins the output. */
   const closeList = (): void => {
@@ -325,12 +356,15 @@ export function normalizeHwpxHtml(html: string, info: readonly ParagraphInfo[]):
         out.push(table)
         align.push(null)
       }
+      flushImages()
       return
     }
 
     if (role.kind === 'list') {
       stripLeadingMarker(block, role.ordered)
       const inner = inlineHtml(block, state)
+      state.droppedImages += state.images.length
+      state.images = []
       // An empty list paragraph is spacing, not an item.
       if (inner.trim()) {
         lists.add(inner, role.ordered, role.level)
@@ -343,7 +377,10 @@ export function normalizeHwpxHtml(html: string, info: readonly ParagraphInfo[]):
     closeList()
     const inner = inlineHtml(block, state)
     // Blocks with no content are dropped rather than emitted empty.
-    if (!inner.trim()) return
+    if (!inner.trim()) {
+      flushImages()
+      return
+    }
 
     if (role.kind === 'heading') {
       out.push(`<h${role.level}>${inner}</h${role.level}>`)
@@ -351,6 +388,7 @@ export function normalizeHwpxHtml(html: string, info: readonly ParagraphInfo[]):
       out.push(`<p>${inner}</p>`)
     }
     align.push(entry?.align ?? null)
+    flushImages()
   })
 
   closeList()

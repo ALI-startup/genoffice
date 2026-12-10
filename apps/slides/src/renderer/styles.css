@@ -246,6 +246,7 @@ button {
 
 .ribbon-tab-file:hover,
 .ribbon-tab-file.open {
+  color: #fff; /* .ribbon-tab:hover would turn it accent, invisible on the accent fill */
   background: var(--accent-dark);
 }
 
@@ -717,6 +718,8 @@ button {
   display: flex;
   overflow: hidden;
   background: var(--canvas);
+  /* Set by the host's `host:set_inset`: the strip its chat overlay covers. */
+  margin-right: var(--host-inset-right, 0px);
 }
 
 .slide-list {
@@ -1057,6 +1060,7 @@ body.vib .slide-list {
 /* ================= status bar ================= */
 
 .status-bar {
+  margin-right: var(--host-inset-right, 0px);
   flex-shrink: 0;
   display: flex;
   justify-content: space-between;
@@ -6466,4 +6470,102 @@ body.vib .slide-list {
 
 .ai-login-btn:hover {
   opacity: 0.88;
+}
+
+/* SamuGen: the floating AI menu over a text selection (same look as the docs app). */
+.sel-ai-menu {
+  position: fixed;
+  z-index: 190;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 400px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow:
+    0 4px 6px -1px rgba(0, 0, 0, 0.1),
+    0 2px 4px -2px rgba(0, 0, 0, 0.1);
+}
+
+.sel-ai-input-row {
+  position: relative;
+  width: 100%;
+}
+
+.sel-ai-input {
+  width: 100%;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 8px 40px 8px 8px;
+  font-size: 13px;
+  color: #111827;
+  outline: none;
+}
+
+.sel-ai-input::placeholder {
+  color: #6b7280;
+}
+
+.sel-ai-send {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #fff;
+  border: 1px solid #1d4ed8;
+  color: #1d4ed8;
+  cursor: pointer;
+}
+
+.sel-ai-send:hover {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.sel-ai-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 4px;
+  width: 100%;
+}
+
+.sel-ai-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #1d4ed8;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 3px 0 rgba(0, 0, 0, 0.1),
+    0 1px 2px -1px rgba(0, 0, 0, 0.1);
+}
+
+.sel-ai-item:hover {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.sel-ai-item-red {
+  color: #b91c1c;
+}
+
+.sel-ai-item-red:hover {
+  background: #b91c1c;
+  color: #fff;
 }

@@ -5,6 +5,7 @@ import type { CSSProperties, ReactElement, ReactNode, RefObject } from 'react'
 import { GlobalWorkerOptions, TextLayer, getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
 import { AiPanel, SamuGenMark } from './ai/AiPanel'
 import type { PdfAiDeps } from './ai/tools'
 import {
@@ -563,6 +564,9 @@ export default function App() {
   const [fileName, setFileName] = useState('')
   /** Host-supplied human-readable location, display-only; undefined when the host has none */
   const [docLocation, setDocLocation] = useState<string | undefined>(undefined)
+  // Whether the host gave this frame the whole window; only the host can say, so it
+  // answers our expand request through `host:set_expanded`.
+  const [hostExpanded, setHostExpanded] = useState(false)
   const [status, setStatus] = useState<'loading' | 'error' | 'empty' | 'password' | 'ready'>(
     'loading',
   )
@@ -572,7 +576,9 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageInput, setPageInput] = useState('1')
   const [sidebar, setSidebar] = useState<'thumbs' | 'outline' | null>('thumbs')
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const [aiCollapsed, setAiCollapsed] = useState(false)
+  const [fileMenuOpen, setFileMenuOpen] = useState(false)
   const [spread, setSpread] = useState<1 | 2>(1)
   const [nightMode, setNightMode] = useState(false)
   const [outline, setOutline] = useState<OutlineNode[] | null>(null)
@@ -747,6 +753,36 @@ export default function App() {
     [loadDoc],
   )
 
+  /** Back to the no-file state, as if nothing had been opened: the host's `host:new_document`. */
+  const closeDoc = useCallback(() => {
+    setDoc((previous) => {
+      if (previous) void previous.destroy()
+      return null
+    })
+    setDocRef('')
+    setFileName('')
+    setDocLocation(undefined)
+    savedOnceRef.current = false
+    passwordRef.current = undefined
+    setSizes([])
+    setBaseRots([])
+    setOutline(null)
+    setMarkups([])
+    setDrawings([])
+    setStampCfg(null)
+    setFormEdits(new Map())
+    setRotations(new Map())
+    setDeleted(new Set())
+    setOrder(null)
+    setMetadata(null)
+    setFileSize(0)
+    setSelected(null)
+    setUndoStack([])
+    setRedoStack([])
+    setStatus('empty')
+    document.title = 'SamuGen PDF'
+  }, [])
+
   useEffect(() => {
     void (async () => {
       const pending = await pdfPlatform().file.consumePending()
@@ -783,6 +819,69 @@ export default function App() {
       await openDoc(picked.ref, picked.name, picked.location)
     })()
   }, [openDocument, openDoc])
+
+  // The host's tools, when a web shell hosts this page in a frame: it hands documents
+  // over as bytes and tells us about the pane it put us in. Same contract as slides.
+  useEffect(() => {
+    const register = pdfPlatform().window.onToolCall
+    if (!register) return
+    register(async (call) => {
+      if (call.name === 'host:open_bytes') {
+        const input = (call.input ?? {}) as { base64?: unknown; name?: unknown }
+        if (typeof input.base64 !== 'string' || input.base64 === '') {
+          return { ok: false, output: 'host:open_bytes needs base64 pdf bytes.' }
+        }
+        const open = pdfPlatform().file.openBytes
+        if (!open) return { ok: false, output: 'This host cannot open bytes.' }
+        const binary = atob(input.base64)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        const name =
+          typeof input.name === 'string' && input.name !== '' ? input.name : 'document.pdf'
+        // Same reset `pickAndOpen` does: a different file starts without the previous password.
+        passwordRef.current = undefined
+        setPwInput('')
+        setPwWrong(false)
+        setStatus('loading')
+        await openDoc(
+          ...(await open(bytes, name).then((p) => [p.ref, p.name, p.location] as const)),
+        )
+        // The shell reads the document's name off the frame title, as it does for files
+        // opened through the picker (see titledOpen).
+        document.title = name
+        return { ok: true, output: `Opened ${name}.` }
+      }
+      if (call.name === 'host:new_document') {
+        closeDoc()
+        return { ok: true, output: 'No document.' }
+      }
+      if (call.name === 'host:get_bytes') {
+        const current = pdfPlatform().file.currentBytes
+        if (!current) return { ok: false, output: 'This host cannot hand out bytes.' }
+        if (!docRefRef.current) return { ok: false, output: 'No document is open.' }
+        const bytes = await current({ ref: docRefRef.current, ...editsRef.current() })
+        if (!bytes) return { ok: false, output: 'No document is open.' }
+        let binary = ''
+        for (const byte of bytes) binary += String.fromCharCode(byte)
+        return { ok: true, output: btoa(binary) }
+      }
+      if (call.name === 'host:set_expanded') {
+        const input = (call.input ?? {}) as { expanded?: unknown }
+        setHostExpanded(input.expanded === true)
+        return { ok: true, output: input.expanded === true ? 'Expanded.' : 'Restored.' }
+      }
+      // The host lays its chat over our right edge, below the ribbon, so the ribbon keeps
+      // the full window width.
+      if (call.name === 'host:set_inset') {
+        const input = (call.input ?? {}) as { right?: unknown }
+        const right = typeof input.right === 'number' && input.right > 0 ? input.right : 0
+        document.documentElement.style.setProperty('--host-inset-right', `${right}px`)
+        const ribbon = document.querySelector('.ribbon')
+        return { ok: true, output: String(ribbon?.getBoundingClientRect().height ?? 0) }
+      }
+      return { ok: false, output: `Unknown tool: ${call.name}` }
+    })
+  }, [openDoc, closeDoc])
 
   /** Documents opened with a password are treated as read-only: pdf-lib can't write back encrypted files */
   const readOnly = status === 'ready' && passwordRef.current !== undefined
@@ -898,6 +997,18 @@ export default function App() {
   useEffect(() => {
     pdfPlatform().window.setDirty(dirty)
   }, [dirty])
+
+  // SamuGen: tell the host the document moved on, so it can persist a copy against the
+  // chat session. Every edit replaces one of these, and a load sets `doc`: not an edit,
+  // but the host's copy is stale after it, or a file opened from this app's own File
+  // menu is lost on the host's next reload. Debounced because the host answers each
+  // notification by asking for the whole document back.
+  useEffect(() => {
+    const notify = pdfPlatform().window.notifyDocumentChanged
+    if (!notify || !doc) return
+    const timer = window.setTimeout(notify, 800)
+    return () => window.clearTimeout(timer)
+  }, [doc, markups, drawings, stampCfg, formEdits, rotations, deleted, order, metadata])
 
   // ── Undo/redo: push a full snapshot before each change; consecutive input on the same form field coalesces into one step ──
 
@@ -1101,6 +1212,15 @@ export default function App() {
     setSaveState('error')
   }
 
+  /** File > Download: the document with pending edits, as a copy the user picks a place for. */
+  const downloadCopy = async () => {
+    const saveCopy = pdfPlatform().file.saveCopy
+    if (!docRef || !saveCopy) return
+    const name = /\.pdf$/i.test(fileName) ? fileName : `${fileName || 'document'}.pdf`
+    const result = await saveCopy({ ref: docRef, suggestedName: name, ...editsPayload() })
+    if (!result.ok) opFailed(result.error)
+  }
+
   /** Pending edits in SavePdfRequest form; shared by in-place Save and Save As */
   const editsPayload = () => ({
     markups: markups.map(({ id: _id, ...rest }) => rest),
@@ -1112,6 +1232,13 @@ export default function App() {
     ...(order ? { pageOrder: visList } : {}),
     ...(metadata ? { metadata } : {}),
   })
+
+  // The host's tool handler (above) is registered once and would otherwise answer with the
+  // first render's document and edits; these always hold the latest.
+  const docRefRef = useRef<DocumentRef>('')
+  docRefRef.current = docRef
+  const editsRef = useRef(editsPayload)
+  editsRef.current = editsPayload
 
   /** Resolved when the running save() lands; Save As serializes behind it */
   const saveInFlightRef = useRef<Promise<boolean> | null>(null)
@@ -1435,6 +1562,7 @@ export default function App() {
     })
 
   /** Capability surface for AI tools; rebuilt each render (AiPanel mirrors it via refs to get the latest) */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const aiApi: PdfAiDeps = {
     doc: () => doc,
     fileName: () => fileName,
@@ -1496,6 +1624,16 @@ export default function App() {
   }
 
   const curOrigIdx = visList[currentPage - 1] ?? -1
+
+  // Clicking outside the File menu closes it
+  useEffect(() => {
+    if (!fileMenuOpen) return
+    const close = (e: MouseEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.file-tab-wrap')) setFileMenuOpen(false)
+    }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [fileMenuOpen])
 
   // Clicking elsewhere closes the thumbnail context menu
   useEffect(() => {
@@ -1692,6 +1830,43 @@ export default function App() {
     <div className="app">
       <div className="ribbon">
         <div className="ribbon-tabs">
+          {/* A browser host has no menu bar for Open/Save As, so the tab row carries them
+              (same File button as the slides ribbon). Electron hosts offer neither port. */}
+          {(openDocument || pdfPlatform().file.saveCopy) && (
+            <div className="file-tab-wrap">
+              <button
+                className={`ribbon-tab-file${fileMenuOpen ? ' open' : ''}`}
+                onClick={() => setFileMenuOpen((v) => !v)}
+              >
+                {t('fileMenu')}
+              </button>
+              {fileMenuOpen && (
+                <div className="thumb-menu pdf-file-menu">
+                  {openDocument && (
+                    <button
+                      onClick={() => {
+                        setFileMenuOpen(false)
+                        pickAndOpen()
+                      }}
+                    >
+                      {t('openFile')}
+                    </button>
+                  )}
+                  {pdfPlatform().file.saveCopy && (
+                    <button
+                      disabled={!docRef}
+                      onClick={() => {
+                        setFileMenuOpen(false)
+                        void downloadCopy()
+                      }}
+                    >
+                      {t('downloadPdf')}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           <button
             className="qa-btn"
             title={`${t('save')} (⌘S)`}
@@ -1718,12 +1893,6 @@ export default function App() {
             <IconRedo />
           </button>
           <span className="ribbon-tabs-spacer" />
-          {/* The ref is opaque, so the tooltip shows the host's display
-              location (Electron: the absolute path); a host without one falls
-              back to the name, which the ellipsis still makes worth hovering */}
-          <span className="ribbon-file" title={docLocation ?? fileName}>
-            {fileName}
-          </span>
           {readOnly && <span className="tb-readonly">{t('roEncrypted')}</span>}
           {/* Unsaved-changes indicator next to the file name: the file on disk
               is only touched by an explicit save until then */}
@@ -1739,6 +1908,64 @@ export default function App() {
             </span>
           )}
           {saveState === 'saved' && <span className="tb-save-ok">{t('savedOk')}</span>}
+          {/* Controls a host adds at the right end of the tab row (expand, close). */}
+          {pdfPlatform().window.requestExpand && (
+            <button
+              className="qa-btn"
+              title={
+                hostExpanded ? 'Restore the editor pane' : 'Expand the editor to the full window'
+              }
+              onClick={() => pdfPlatform().window.requestExpand?.()}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                {hostExpanded ? (
+                  <>
+                    <polyline points="4 14 10 14 10 20" />
+                    <polyline points="20 10 14 10 14 4" />
+                    <line x1="14" y1="10" x2="21" y2="3" />
+                    <line x1="3" y1="21" x2="10" y2="14" />
+                  </>
+                ) : (
+                  <>
+                    <polyline points="15 3 21 3 21 9" />
+                    <polyline points="9 21 3 21 3 15" />
+                    <line x1="21" y1="3" x2="14" y2="10" />
+                    <line x1="3" y1="21" x2="10" y2="14" />
+                  </>
+                )}
+              </svg>
+            </button>
+          )}
+          {pdfPlatform().window.requestHostAction && (
+            <button
+              className="qa-btn"
+              title="Close the editor pane"
+              onClick={() => pdfPlatform().window.requestHostAction?.('close-editor')}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          )}
         </div>
         <div className="ribbon-body">
           <div className="ribbon-group">
@@ -2027,8 +2254,8 @@ export default function App() {
               </button>
             </div>
           </div>
+          {/* ---- AI assistant, disabled for now (SamuGen's own chat sits beside the editor) ----
           <div className="ribbon-sep" />
-          {/* ---- AI assistant (same far-right SamuGen entry as the docs ribbon) ---- */}
           <div className="ribbon-group">
             <div className="ribbon-group-items">
               <button
@@ -2043,11 +2270,12 @@ export default function App() {
               </button>
             </div>
           </div>
+          */}
         </div>
       </div>
       <div className="pdf-body">
-        {/* dock wrapper animates the width between panel and rail (docs-style 180ms ease);
-            the panel stays mounted while collapsed so the chat history survives */}
+        {/* SamuGen AI dock (collapsed rail + chat panel), disabled for now: SamuGen's own
+            chat sits beside the editor.
         <div className={`ai-dock${aiCollapsed ? ' collapsed' : ''}`}>
           {aiCollapsed && (
             <button
@@ -2060,6 +2288,7 @@ export default function App() {
           )}
           <AiPanel api={aiApi} onCollapse={() => setAiCollapsed(true)} />
         </div>
+        */}
         {sidebar === 'outline' && outline && (
           <div className="pdf-thumbs pdf-outline-pane">
             <OutlinePanel outline={outline} onGoToDest={(dest) => void goToDest(dest)} />

@@ -39,6 +39,7 @@ import type {
 // is opaque and a picker hands back a handle rather than a type, so the name the
 // user chose from a filtered dialog is all there is, and it is enough.
 import { hwpxNameFor, isHwpName, isHwpxName } from '@samugen/hwpx-convert/formats'
+import { docxNameForMarkdown, isMarkdownName, markdownToHtml } from './markdown'
 
 /**
  * The one browser rule that shapes this host: `showSaveFilePicker` may only be called while the
@@ -50,6 +51,13 @@ export interface UserActivationProbe {
 
 /** Said when a `.hwp` is picked and there is no converter behind it. */
 const HWP_UNAVAILABLE = 'HWP conversion is not available here; save it as .hwpx'
+
+/** Said when a `.pdf` is picked outside the shell, which is what converts it. */
+const PDF_UNAVAILABLE = 'PDF files can only be opened inside SamuGen'
+
+function isPdfName(name: string): boolean {
+  return /\.pdf$/i.test(name)
+}
 
 /** Ask the user whether to overwrite a document another program has changed since it was opened. */
 export interface ConfirmOverwrite {
@@ -93,6 +101,8 @@ export function createWebDocsFilePort(
   confirmOverwrite: ConfirmOverwrite,
   /** Reaches the `.hwp` → `.hwpx` service. */
   hwp: WebHwpConvertPort | null = null,
+  /** The shell link, which converts PDFs for us. */
+  frame: FrameChildLink | null = null,
 ): DocsFilePort {
   /** What the file looked like the last time this host read or wrote it, per ref. */
   const disk = new Map<DocumentRef, DiskFileState>()
@@ -108,10 +118,12 @@ export function createWebDocsFilePort(
   }
 
   /** Read a document the store has already granted us, as the renderer wants it. */
-  const load = async (ref: DocumentRef, name: string): Promise<OpenOutcome> => {
+  const load = async (ref: DocumentRef, name: string): Promise<OpenOutcome | null> => {
     const bytes = await store.read(ref)
+    if (isPdfName(name)) return openPdf(ref, name, bytes)
     if (isHwpxName(name)) return importHwpx(ref, name, bytes)
     if (isHwpName(name)) return importHwp(ref, name, bytes)
+    if (isMarkdownName(name)) return importMarkdown(ref, name, bytes)
     const data = toArrayBuffer(bytes)
     const hash = await sha256Hex(data)
     await remember(ref, hash)
@@ -139,6 +151,41 @@ export function createWebDocsFilePort(
       await store.forget(ref).catch(() => {})
       throw error
     }
+  }
+
+  /**
+   * Read a picked `.md` as an unsaved document: a save encodes docx, so there is no
+   * writing back to the markdown file it came from.
+   */
+  const importMarkdown = async (
+    ref: DocumentRef,
+    name: string,
+    bytes: Uint8Array,
+  ): Promise<OpenOutcome> => {
+    try {
+      return {
+        kind: 'import',
+        imported: {
+          html: markdownToHtml(new TextDecoder().decode(bytes)),
+          align: [],
+          droppedImages: 0,
+          sourceName: name,
+          name: docxNameForMarkdown(name),
+          ref: null,
+          format: 'docx',
+        },
+      }
+    } finally {
+      await store.forget(ref).catch(() => {})
+    }
+  }
+
+  /** Hand a picked `.pdf` to the shell, which loads the converted result back in. */
+  const openPdf = async (ref: DocumentRef, name: string, bytes: Uint8Array): Promise<null> => {
+    await store.forget(ref).catch(() => {})
+    if (!frame) throw new Error(PDF_UNAVAILABLE)
+    frame.requestOpenFile(name, toArrayBuffer(bytes))
+    return null
   }
 
   /** Convert a picked `.hwp` and hand the result over as an unsaved document. */
@@ -361,6 +408,17 @@ export function createWebDocsWindowPort(
     },
     onTeardown: () => () => {},
     onMenuCommand: () => () => {},
+    // Only a shell-hosted frame has a host to be asked by.
+    onToolCall: frame !== null ? (run) => frame.onToolCall(run) : null,
+    notifyDocumentChanged: frame !== null ? () => frame.notifyDocumentChanged() : null,
+    requestExpand: frame !== null ? () => frame.requestExpand() : null,
+    requestHostAction:
+      frame !== null ? (action, rect) => frame.requestHostAction(action, rect) : null,
+    requestSelectionAction:
+      frame !== null
+        ? (action, text, rect, instruction) =>
+            frame.requestSelectionAction(action, text, rect, instruction)
+        : null,
   }
 }
 
@@ -393,6 +451,7 @@ export function createWebDocsPlatform(deps: WebDocsPlatformDeps): DocsPlatform {
       deps.hasUserActivation,
       deps.confirmOverwrite,
       deps.hwp ?? null,
+      deps.frame ?? null,
     ),
     // The four capabilities a browser cannot back.
     tabs: null,

@@ -76,6 +76,18 @@ export function createShellFrameLink(
       record.ready = true
       return
     }
+    // This shell asks no tools and persists no documents of its own, so the two
+    // host-driven kinds are not for it. Ignore them rather than read them as replies.
+    if (
+      message.kind === 'tool-result' ||
+      message.kind === 'document-changed' ||
+      message.kind === 'expand-request' ||
+      message.kind === 'host-action' ||
+      message.kind === 'selection-action' ||
+      message.kind === 'open-file'
+    ) {
+      return
+    }
     const table = message.kind === 'close-check-result' ? closeChecks : closeSaves
     const pending = table.get(message.requestId)
     if (pending === undefined || pending.frameId !== message.frameId) return
@@ -90,7 +102,8 @@ export function createShellFrameLink(
   function ask(
     frameId: string,
     table: Map<string, Pending<boolean>>,
-    kind: ShellToFrameMessage['kind'],
+    // The close pair only: `tool-call` carries a payload and replies for itself.
+    kind: Extract<ShellToFrameMessage, { kind: 'close-check' | 'close-save' }>['kind'],
     onTimeout: (record: FrameRecord) => boolean,
   ): Promise<boolean> {
     const record = frames.get(frameId)

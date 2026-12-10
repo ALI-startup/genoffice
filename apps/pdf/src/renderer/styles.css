@@ -585,6 +585,8 @@ button {
   flex: 1;
   min-height: 0;
   background: var(--canvas);
+  /* Set by the host's `host:set_inset`: the strip its chat overlay covers. */
+  margin-right: var(--host-inset-right, 0px);
 }
 
 .pdf-thumbs {
@@ -2208,4 +2210,33 @@ button {
 
 .ai-retry-btn:hover {
   background: rgb(198 40 40 / 8%);
+}
+
+/* ── File button (browser host): same look as the slides ribbon's ── */
+
+.file-tab-wrap {
+  position: relative;
+}
+
+.ribbon-tab-file {
+  border: none;
+  color: #fff;
+  /* PDF red rather than the shared orange accent, so the editor reads as the PDF one */
+  background: #d32f2f;
+  border-radius: 4px;
+  padding: 6px 16px;
+  margin-right: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ribbon-tab-file:hover,
+.ribbon-tab-file.open {
+  background: #b71c1c;
+}
+
+.thumb-menu.pdf-file-menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
 }

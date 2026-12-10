@@ -61,6 +61,80 @@ function withImageManifest(
   return contentHpf.replace('</opf:manifest>', `${items}</opf:manifest>`)
 }
 
+/** html2hwpx reaches for Node globals (`Buffer.from` on data URIs, `process.stderr` warnings). */
+function ensureNodeGlobals(): void {
+  const g = globalThis as Record<string, unknown>
+  if (typeof Buffer === 'undefined') {
+    g.Buffer = {
+      from: (input: string, encoding?: string) =>
+        encoding === 'base64' ? fromBase64(input) : new TextEncoder().encode(input),
+    }
+  }
+  if (typeof process === 'undefined') {
+    g.process = { stderr: { write: () => {} } }
+  }
+}
+
+/** Natural pixel size read straight off PNG/GIF/JPEG headers. */
+function imagePixelSize(bytes: Uint8Array): { width: number; height: number } | null {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (bytes[0] === 0x89 && bytes[1] === 0x50)
+    return { width: v.getUint32(16), height: v.getUint32(20) }
+  if (bytes[0] === 0x47 && bytes[1] === 0x49)
+    return { width: v.getUint16(6, true), height: v.getUint16(8, true) }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let i = 2
+    while (i + 9 < bytes.length && bytes[i] === 0xff) {
+      const marker = bytes[i + 1]
+      if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc
+      ) {
+        return { width: v.getUint16(i + 7), height: v.getUint16(i + 5) }
+      }
+      i += 2 + v.getUint16(i + 2)
+    }
+  }
+  return null
+}
+
+const PX_TO_HWP = 75
+const DEF_ORG_W = 30000
+const DEF_ORG_H = 22500
+const MAX_CUR_W = 44128
+
+/**
+ * html2hwpx probes the original image size with an in-function `require('image-size')`,
+ * which the browser bundle turns into a throwing stub — every image then gets a default
+ * original size and viewers show a wrong crop. Correct the probe from the bytes directly.
+ */
+function patchImageDimensions(converter: unknown): void {
+  const c = converter as {
+    _getImageDimensions: (
+      data: Uint8Array,
+      imgAttr: unknown,
+    ) => { origW: number; origH: number; curW: number; curH: number }
+  }
+  const original = c._getImageDimensions.bind(c)
+  c._getImageDimensions = (data, imgAttr) => {
+    const result = original(data, imgAttr)
+    const px = imagePixelSize(data)
+    if (!px || !px.width || !px.height) return result
+    result.origW = px.width * PX_TO_HWP
+    result.origH = px.height * PX_TO_HWP
+    // No width/height attributes meant the display size also fell back to the default.
+    if (result.curW === DEF_ORG_W && result.curH === DEF_ORG_H) {
+      const scale = Math.min(1, MAX_CUR_W / result.origW)
+      result.curW = Math.max(1, Math.trunc(result.origW * scale))
+      result.curH = Math.max(1, Math.trunc(result.origH * scale))
+    }
+    return result
+  }
+}
+
 /** Convert a restricted HTML fragment to a `.hwpx` package. */
 export async function htmlToHwpx(fragment: string): Promise<Uint8Array> {
   // Loaded on first use: a session that never touches HWPX should not pay for
@@ -69,6 +143,7 @@ export async function htmlToHwpx(fragment: string): Promise<Uint8Array> {
     import('html2hwpx'),
     import('jszip'),
   ])
+  ensureNodeGlobals()
 
   const html = wrapFragment(fragment)
   const converter = new HtmlToHwpx({
@@ -77,6 +152,7 @@ export async function htmlToHwpx(fragment: string): Promise<Uint8Array> {
     htmlContent: html,
     basePath: null,
   })
+  patchImageDimensions(converter)
   // `process()` must run before `getModifiedHeaderXml()`: converting the body is
   // what appends the character and paragraph properties the body then refers to.
   const body = converter.process()

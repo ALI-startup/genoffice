@@ -51,9 +51,12 @@ import { AnimationPane } from './components/AnimationPane'
 import { AnimPreviewOverlay } from './components/AnimatedSlide'
 import { EquationDialog, HeaderFooterDialog, LinkDialog } from './components/InsertDialogs'
 import { CutoutDialog } from './components/CutoutDialog'
+import { SelectionAiMenu } from './components/SelectionAiMenu'
 import type { ChartPresetDef, IconDef, SmartArtDef, WordArtPreset } from './insert-presets'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
 import { SamuGenMark, IconAiBeautify, IconAiFactCheck, IconAiImage } from './components/icons'
 import { t, useI18n } from './i18n/locale'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
 import { AiPanel } from './ai/AiPanel'
 import { ChartDataDialog } from './components/ChartDataDialog'
 import type { BrushFormat } from './format-brush'
@@ -210,7 +213,12 @@ export function App() {
   const [path, setPath] = useState<string | null>(null)
   // The host's display name for the open deck.
   const [deckName, setDeckName] = useState('')
+  // The host reads the deck's name off the frame's title (export file names).
+  useEffect(() => {
+    document.title = deckName || 'SamuGen Slides'
+  }, [deckName])
   /** AiPanel reset key: incremented only on applyOpen (open/new file), not on draft path updates */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const [aiPanelKey, setAiPanelKey] = useState(0)
   /** Theme body default font (fallback for the font box when the selection has no text element) */
   const [defaultFont, setDefaultFont] = useState<string | null>(null)
@@ -219,6 +227,10 @@ export function App() {
   /** Group being edited from inside (double-click to enter, click outside/Esc to exit); the selection may contain its children */
   const [enteredGroupId, setEnteredGroupId] = useState<string | null>(null)
   const [editing, setEditing] = useState<EditingState | null>(null)
+  /** The text box and text the AI menu last fired on; `host:apply_at_selection` targets it. */
+  const selectionAiRef = useRef<{ slideIndex: number; sourceId: string; text: string } | null>(null)
+  /** While it matches the current selection the menu stays hidden; the host's back button clears it. */
+  const [selectionAiFiredKey, setSelectionAiFiredKey] = useState<string | null>(null)
   const [editingCell, setEditingCell] = useState<EditingCellState | null>(null)
   /** Latest-state bundle for the extracted action modules; refreshed every render (see action-context.ts). */
   const ctxRef = useRef<ActionCtx>(null as unknown as ActionCtx)
@@ -228,7 +240,31 @@ export function App() {
   const stageScaleRef = useRef<HTMLDivElement | null>(null)
   const zoomBoxRef = useRef<HTMLDivElement | null>(null)
   const [scaleBox, setScaleBox] = useState<{ w: number; h: number } | null>(null)
-  const [dirty, setDirty] = useState(false)
+  const [dirty, setDirtyState] = useState(false)
+  // SamuGen: tell the host the deck moved on, so it can persist a copy against the chat
+  // session. Debounced because the host answers each notification by asking for the
+  // whole deck back.
+  const notifyTimerRef = useRef(0)
+  const notifyChanged = useCallback(() => {
+    const notify = slidesWindow().notifyDocumentChanged
+    if (!notify) return
+    window.clearTimeout(notifyTimerRef.current)
+    notifyTimerRef.current = window.setTimeout(notify, 800)
+  }, [])
+  // Every edit lands here (notes and comments included, which never touch `slides`), so
+  // this is the one place that sees them all.
+  const setDirty = useCallback(
+    (next: React.SetStateAction<boolean>) => {
+      setDirtyState(next)
+      // Nobody passes an updater today; treat one as "changed" rather than guess its result.
+      if (next !== false) notifyChanged()
+    },
+    [notifyChanged],
+  )
+  useEffect(() => () => window.clearTimeout(notifyTimerRef.current), [])
+  // Whether the host gave this frame the whole window; only the host can say, so it
+  // answers our expand request through `host:set_expanded`.
+  const [hostExpanded, setHostExpanded] = useState(false)
   const [status, setStatus] = useState('')
   // Status messages auto-dismiss after 4s: operation feedback needs only a brief showing; persistent info (page number/file name) lives on the left and in the title bar
   useEffect(() => {
@@ -286,7 +322,9 @@ export function App() {
   }, [autoSave])
   const [showAi, setShowAi] = useState(() => localStorage.getItem('ai-slides-show-ai') !== '0')
   const [showFormat, setShowFormat] = useState(false)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const [aiSettings, setAiSettings] = useState<AiSettings | null>(null)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const [aiPreset, setAiPreset] = useState<{
     text: string
     nonce: number
@@ -298,6 +336,8 @@ export function App() {
   const [_recent, setRecent] = useState<string[]>([])
   const consumePendingRef = useRef<ReturnType<SlidesFilePort['consumePendingOpen']> | null>(null)
   const bootHandledRef = useRef(false)
+  /** Settles once the boot deck is in place; a host's open waits on it, or the boot's blank deck lands on top. */
+  const bootDoneRef = useRef<Promise<void> | null>(null)
   const [images, setImages] = useState<Map<string, HTMLImageElement>>(new Map())
   const imageLoaderRef = useRef<ReturnType<typeof createImageLoader> | null>(null)
   const [hasClipboard, setHasClipboard] = useState(false)
@@ -469,14 +509,25 @@ export function App() {
   }, [slide, fitZoom])
 
   // measure the stage content's unscaled layout size (offsetWidth ignores the
-  // transform); ruler/slide-size changes are the only things that alter it
+  // transform); ruler/slide-size changes are the only things that alter it -- except
+  // a host showing this page after it booted hidden (display: none measures as 0×0),
+  // which the observer catches without the deps ever changing
   useLayoutEffect(() => {
     const el = stageScaleRef.current
     if (!el) {
       setScaleBox(null)
       return
     }
-    setScaleBox({ w: el.offsetWidth, h: el.offsetHeight })
+    const measure = () =>
+      setScaleBox((prev) =>
+        prev && prev.w === el.offsetWidth && prev.h === el.offsetHeight
+          ? prev
+          : { w: el.offsetWidth, h: el.offsetHeight },
+      )
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [slide?.widthPx, slide?.heightPx, showRuler])
 
   // On container size changes (window/sidebar/thumbnail toggles): follow with a re-fit while in fit
@@ -514,6 +565,9 @@ export function App() {
       setSelectedIds([])
       setEditing(null)
       setDirty(false)
+      // Not an edit, but the host's copy of the deck is now stale: a file opened from
+      // this app's own File menu is otherwise lost on the host's next reload.
+      notifyChanged()
       setInkTool('select')
       setAiPanelKey((k) => k + 1)
       needsFitRef.current = true
@@ -530,7 +584,7 @@ export function App() {
         .getLayouts()
         .then((r) => setLayouts(r?.layouts ?? []))
     },
-    [fitZoom],
+    [fitZoom, notifyChanged],
   )
 
   const setSelectedId = useCallback((id: string | null, additive = false) => {
@@ -750,21 +804,115 @@ export function App() {
   useEffect(() => {
     const off = slidesWindow().onOpened((r) => applyOpen(r))
     consumePendingRef.current ??= slidesFile().consumePendingOpen(FIT_WIDTH)
-    void consumePendingRef.current
-      .then((r) => {
+    bootDoneRef.current ??= consumePendingRef.current
+      .then(async (r) => {
         if (bootHandledRef.current) return
         bootHandledRef.current = true
         if (r) applyOpen(r)
-        else void newBlank()
+        else await newBlank()
       })
       // Open failures (corrupt file etc.) also land on a blank deck, or it stays at "Opening…" forever
-      .catch(() => {
+      .catch(async () => {
         if (bootHandledRef.current) return
         bootHandledRef.current = true
-        void newBlank()
+        await newBlank()
       })
+      .catch(() => {})
     return off
   }, [applyOpen, newBlank])
+
+  // The host's tools, when a web shell hosts this page in a frame: it hands decks over
+  // as bytes and takes them back the same way, and tells us about the pane it put us in.
+  useEffect(() => {
+    const register = slidesWindow().onToolCall
+    if (!register) return
+    register(async (call) => {
+      if (call.name === 'host:open_bytes') {
+        const input = (call.input ?? {}) as { base64?: unknown; name?: unknown }
+        if (typeof input.base64 !== 'string' || input.base64 === '') {
+          return { ok: false, output: 'host:open_bytes needs base64 deck bytes.' }
+        }
+        const open = slidesFile().openPptxBytes
+        if (!open) return { ok: false, output: 'This host cannot open bytes.' }
+        await bootDoneRef.current
+        const binary = atob(input.base64)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        const name =
+          typeof input.name === 'string' && input.name !== ''
+            ? input.name
+            : t('appUntitledPresentation')
+        applyOpen(await open(bytes, name, FIT_WIDTH))
+        return { ok: true, output: `Opened ${name}.` }
+      }
+      if (call.name === 'host:get_bytes') {
+        const bytes = await slidesFile().currentBytes?.()
+        if (!bytes) return { ok: false, output: 'No deck is open.' }
+        let binary = ''
+        for (const byte of bytes) binary += String.fromCharCode(byte)
+        return { ok: true, output: btoa(binary) }
+      }
+      if (call.name === 'host:new_document') {
+        await bootDoneRef.current
+        await newBlank()
+        return { ok: true, output: 'Blank deck.' }
+      }
+      if (call.name === 'host:set_expanded') {
+        const input = (call.input ?? {}) as { expanded?: unknown }
+        setHostExpanded(input.expanded === true)
+        return { ok: true, output: input.expanded === true ? 'Expanded.' : 'Restored.' }
+      }
+      // The host lays its chat over our right edge, below the ribbon, so the ribbon keeps
+      // the full window width. Same contract as the docs app.
+      if (call.name === 'host:set_inset') {
+        const input = (call.input ?? {}) as { right?: unknown }
+        const right = typeof input.right === 'number' && input.right > 0 ? input.right : 0
+        document.documentElement.style.setProperty('--host-inset-right', `${right}px`)
+        // The stage fits the slide to its own box on window resize; a margin change
+        // moves that box just the same, so say so.
+        window.dispatchEvent(new Event('resize'))
+        const ribbon = document.querySelector('.ribbon')
+        return { ok: true, output: String(ribbon?.getBoundingClientRect().height ?? 0) }
+      }
+      if (call.name === 'host:reopen_selection_menu') {
+        setSelectionAiFiredKey(null)
+        return { ok: true, output: 'Menu reopened.' }
+      }
+      // Applies the host's generation to the text the menu was opened on. Opening the
+      // host's card blurs the edit overlay, which commits and closes it, so the result
+      // goes into the model by text replacement rather than into the live editor.
+      if (call.name === 'host:apply_at_selection') {
+        const input = (call.input ?? {}) as { html?: unknown; mode?: unknown }
+        const html = typeof input.html === 'string' ? input.html : ''
+        if (html === '')
+          return { ok: false, output: 'host:apply_at_selection needs an html fragment.' }
+        const target = selectionAiRef.current
+        if (target === null) return { ok: false, output: 'No remembered selection to apply to.' }
+        const body = new DOMParser().parseFromString(html, 'text/html').body
+        const blocks = Array.from(body.children)
+          .map((el) => el.textContent?.trim() ?? '')
+          .filter((line) => line !== '')
+        const result = blocks.length ? blocks.join('\n') : (body.textContent?.trim() ?? '')
+        if (result === '') return { ok: false, output: 'html did not contain any text.' }
+        const r = await slidesDoc().findReplace({
+          find: target.text,
+          replace: input.mode === 'replace' ? result : `${target.text}\n${result}`,
+          matchCase: true,
+          firstOnly: true,
+          slideIndex: target.slideIndex,
+          elementId: target.sourceId,
+        })
+        if (!r?.count || !r.slides) {
+          return { ok: false, output: 'The selected text was not found in its text box any more.' }
+        }
+        setSlides(r.slides)
+        setDirty(true)
+        selectionAiRef.current = null
+        return { ok: true, output: 'Applied.' }
+      }
+      return { ok: false, output: `Unknown tool: ${call.name}` }
+    })
+  }, [applyOpen, newBlank, setDirty])
 
   // File renamed externally (shell Home list rename) → sync the title-bar path (content unchanged, dirty untouched)
   useEffect(
@@ -779,6 +927,9 @@ export function App() {
   )
 
   useEffect(() => {
+    // A shell that hosts this page in a frame is the assistant (its chat drives us through
+    // host tools) and serves no AI BFF, so asking would only 404 in its console.
+    if (slidesWindow().onToolCall) return
     // A host that cannot answer leaves the assistant closed rather than failing the page.
     void slidesAi()
       .getAiSettings()
@@ -849,6 +1000,7 @@ export function App() {
     [],
   )
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const applyDeck = useCallback((all: RenderSlide[], goTo?: number) => {
     setSlides(all)
     if (goTo != null) setCurrent(goTo)
@@ -2123,6 +2275,72 @@ export function App() {
     <div className="app">
       <Ribbon
         hasDoc={!!slide}
+        nativeMenu={slidesPlatform().menu !== null}
+        {...(slidesWindow().requestExpand
+          ? {
+              trailingActions: (
+                <>
+                  <button
+                    className="ribbon-tab"
+                    title={
+                      hostExpanded
+                        ? 'Restore the editor pane'
+                        : 'Expand the editor to the full window'
+                    }
+                    onClick={() => slidesWindow().requestExpand?.()}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      {hostExpanded ? (
+                        <>
+                          <polyline points="4 14 10 14 10 20" />
+                          <polyline points="20 10 14 10 14 4" />
+                          <line x1="14" y1="10" x2="21" y2="3" />
+                          <line x1="3" y1="21" x2="10" y2="14" />
+                        </>
+                      ) : (
+                        <>
+                          <polyline points="15 3 21 3 21 9" />
+                          <polyline points="9 21 3 21 3 15" />
+                          <line x1="21" y1="3" x2="14" y2="10" />
+                          <line x1="3" y1="21" x2="10" y2="14" />
+                        </>
+                      )}
+                    </svg>
+                  </button>
+                  {slidesWindow().requestHostAction && (
+                    <button
+                      className="ribbon-tab"
+                      title="Close the editor pane"
+                      onClick={() => slidesWindow().requestHostAction?.('close-editor')}
+                    >
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 4l8 8M12 4l-8 8" />
+                      </svg>
+                    </button>
+                  )}
+                </>
+              ),
+            }
+          : {})}
         deckEmpty={deckEmpty}
         dirty={dirty}
         editing={!!editing || !!editingCell}
@@ -2379,8 +2597,9 @@ export function App() {
           </div>
         ) : (
           <>
+            {/* SamuGen AI dock (collapsed vertical logo rail + chat panel), disabled for now
             <div className={`ai-dock${showAi && aiSettings ? '' : ' collapsed'}`}>
-              {/* always mounted once settings load: collapse must not drop state or in-flight runs */}
+              always mounted once settings load: collapse must not drop state or in-flight runs
               {aiSettings ? (
                 <AiPanel
                   key={aiPanelKey}
@@ -2409,6 +2628,7 @@ export function App() {
                 </button>
               )}
             </div>
+            */}
             {viewMode === 'outline' ? (
               <div className="outline-pane">
                 {slides.map((s, i) => {
@@ -2558,6 +2778,7 @@ export function App() {
                     scaleBox ? { width: scaleBox.w * zoom, height: scaleBox.h * zoom } : undefined
                   }
                 >
+                  {/* SamuGen AI stage bar, disabled for now
                   <div className="stage-ai-bar">
                     <button
                       className={`stage-ai-btn${showAi ? ' active' : ''}`}
@@ -2567,8 +2788,8 @@ export function App() {
                       <SamuGenMark size={14} />
                       <span>SamuGen AI</span>
                     </button>
-                    {/* Same one-click presets as the Home tab; hidden instead of
-                        disabled while the deck has no real content */}
+                    Same one-click presets as the Home tab; hidden instead of
+                        disabled while the deck has no real content
                     {!deckEmpty && (
                       <>
                         <span className="stage-ai-divider" aria-hidden="true" />
@@ -2601,6 +2822,7 @@ export function App() {
                       </>
                     )}
                   </div>
+                  */}
                   <div
                     ref={stageScaleRef}
                     className="stage-scale"
@@ -3098,6 +3320,25 @@ export function App() {
         </div>
       )}
 
+      {editing && slidesWindow().requestSelectionAction && (
+        <SelectionAiMenu
+          firedKey={selectionAiFiredKey}
+          onFired={setSelectionAiFiredKey}
+          onAction={(payload) => {
+            selectionAiRef.current = {
+              slideIndex: current,
+              sourceId: editing.sourceId,
+              text: payload.text,
+            }
+            slidesWindow().requestSelectionAction?.(
+              payload.action,
+              payload.text,
+              payload.rect,
+              payload.instruction,
+            )
+          }}
+        />
+      )}
       {findOpen && (
         <FindReplaceDialog
           slides={slides}

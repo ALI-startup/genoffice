@@ -89,7 +89,8 @@ type MainTab =
   | 'view'
 type ContextTab = 'tableDesign' | 'chartDesign' | 'pictureFormat'
 
-// Mac has no "File" tab (file operations go through the native menu), Windows does
+// Mac has no "File" tab (file operations go through the native menu), Windows does.
+// The tab row itself decides with `nativeMenu`: a browser has no native menu on any OS.
 const TABS: readonly MainTab[] = IS_MAC
   ? ['home', 'insert', 'draw', 'design', 'transitions', 'animations', 'slideShow', 'review', 'view']
   : [
@@ -699,6 +700,8 @@ function RbCheck({
 
 export function Ribbon({
   hasDoc,
+  nativeMenu,
+  trailingActions,
   deckEmpty,
   dirty,
   editing,
@@ -710,7 +713,9 @@ export function Ribbon({
   onRedo,
   onSaveAs,
   onExportPdf,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- print and export-as-images are hidden for now
   onPrint,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- print and export-as-images are hidden for now
   onExportImages,
   onFormat,
   zoom,
@@ -1234,9 +1239,12 @@ export function Ribbon({
   return (
     <div className="ribbon">
       <div
-        className={`ribbon-tabs ${IN_TAB ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
+        className={`ribbon-tabs ${
+          // A browser has no window frame, so no traffic lights or caption buttons to make room for.
+          IN_TAB || !nativeMenu ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'
+        }`}
       >
-        {!IS_MAC && (
+        {!(IS_MAC && nativeMenu) && (
           <div className="file-tab-wrap">
             <button
               className={`ribbon-tab ribbon-tab-file ${fileOpen ? 'open' : ''}`}
@@ -1281,15 +1289,7 @@ export function Ribbon({
                 >
                   {t('ribbonFileExportPdf')}
                 </button>
-                <button
-                  disabled={!hasDoc}
-                  onClick={() => {
-                    setFileOpen(false)
-                    onPrint()
-                  }}
-                >
-                  {t('ribbonFilePrint')} <span className="file-menu-key">Ctrl+P</span>
-                </button>
+                {/* Export as images is hidden for now; may come back later.
                 <button
                   disabled={!hasDoc}
                   onClick={() => {
@@ -1299,6 +1299,7 @@ export function Ribbon({
                 >
                   {t('ribbonFileExportImages')}
                 </button>
+                */}
               </div>
             )}
           </div>
@@ -1369,6 +1370,7 @@ export function Ribbon({
           </button>
         )}
         <span className="ribbon-tabs-spacer" />
+        {trailingActions}
       </div>
 
       <div className="ribbon-body" ref={bodyRef}>

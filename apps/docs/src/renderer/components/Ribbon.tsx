@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
@@ -53,7 +53,6 @@ import {
 import { WRAP_OPTIONS } from './ContextMenu'
 import { CropDialog, CutoutDialog } from './PictureDialogs'
 import {
-  SamuGenMark,
   IconAlignCenter,
   IconAlignJustify,
   IconAlignLeft,
@@ -126,14 +125,21 @@ interface RibbonProps {
   onSaveAs: () => void
   /** Export the document as .hwpx, or null on a host that cannot convert. */
   onExportHwpx?: (() => void) | null
+  /** Turn the document into a template, or null on a host without templates. */
+  onCreateTemplate?: (() => void) | null
+  /** Download formats shown under one Download item; replaces onDownload/onExportHwpx when given. */
+  downloads?: Array<{ label: string; run: () => void }> | null
+  /** Host-owned menus shown as tabs after Home, each opened at its tab's box; null on a host without any. */
+  hostTabs?: Array<{
+    label: string
+    run: (rect: { left: number; top: number; width: number; height: number }) => void
+  }> | null
   /**
    * Download the document as `.docx`, or `null` on a host whose Save As already writes a real file.
    */
   onDownload?: (() => void) | null
   /** Whether the host draws the window frame and application menu itself. */
   nativeChrome: boolean
-  showAi: boolean
-  onToggleAi: () => void
   section: SectionSettings | null
   onSection: (next: SectionSettings) => void
   /** Multi-section documents: index of the cursor's section (0-based); null for single-section */
@@ -168,7 +174,6 @@ interface RibbonProps {
   onZoomFit: (mode: 'width' | 'page') => void
   darkCanvas: boolean
   onDarkCanvas: (v: boolean) => void
-  onAiPreset: (instruction: string) => void
   /** external request (e.g. native menu Page Setup) to switch to a specific tab */
   tabRequest?: { tab: string; nonce: number } | null
   header: HeaderFooter | null
@@ -514,10 +519,11 @@ function RibbonInner({
   onSave,
   onSaveAs,
   onExportHwpx,
+  onCreateTemplate,
+  downloads,
+  hostTabs,
   onDownload,
   nativeChrome,
-  showAi,
-  onToggleAi,
   section,
   onSection,
   activeSection,
@@ -546,7 +552,6 @@ function RibbonInner({
   onZoomFit,
   darkCanvas,
   onDarkCanvas,
-  onAiPreset,
   tabRequest,
   header,
   onHeader,
@@ -591,8 +596,6 @@ function RibbonInner({
   onPagePreview,
 }: RibbonProps) {
   const { t, lang } = useI18n()
-  // The one-click AI actions need text to work on; grey them out on an empty document
-  const docEmpty = !hasDoc || fs.docEmpty
   const [tab, setTab] = useState<RibbonTab>('home')
   const [dropdown, setDropdown] = useState<string | null>(null)
   const [penColor, setPenColor] = useState('C00000')
@@ -1154,26 +1157,64 @@ function RibbonInner({
                 >
                   {t('ribbonSaveAs')} <span className="file-menu-key">Ctrl+Shift+S</span>
                 </button>
-                {onDownload && (
-                  <button
-                    disabled={!hasDoc}
-                    onClick={() => {
-                      setDropdown(null)
-                      onDownload()
-                    }}
-                  >
-                    {t('ribbonDownload')}
-                  </button>
+                {downloads ? (
+                  <div className="file-submenu-wrap">
+                    <button disabled={!hasDoc}>
+                      {/* English only, like the host's other one-off labels. */}
+                      Download <span className="file-menu-key">▸</span>
+                    </button>
+                    {hasDoc && (
+                      <div className="file-menu file-submenu">
+                        {downloads.map((d) => (
+                          <button
+                            key={d.label}
+                            onClick={() => {
+                              setDropdown(null)
+                              d.run()
+                            }}
+                          >
+                            {d.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {onDownload && (
+                      <button
+                        disabled={!hasDoc}
+                        onClick={() => {
+                          setDropdown(null)
+                          onDownload()
+                        }}
+                      >
+                        {t('ribbonDownload')}
+                      </button>
+                    )}
+                    {onExportHwpx && (
+                      <button
+                        disabled={!hasDoc}
+                        onClick={() => {
+                          setDropdown(null)
+                          onExportHwpx()
+                        }}
+                      >
+                        {t('ribbonExportHwpx')}
+                      </button>
+                    )}
+                  </>
                 )}
-                {onExportHwpx && (
+                {onCreateTemplate && (
                   <button
                     disabled={!hasDoc}
                     onClick={() => {
                       setDropdown(null)
-                      onExportHwpx()
+                      onCreateTemplate()
                     }}
                   >
-                    {t('ribbonExportHwpx')}
+                    {/* English only, like the host's other one-off labels. */}
+                    Create Template…
                   </button>
                 )}
               </div>
@@ -1182,17 +1223,32 @@ function RibbonInner({
         )}
         {quickActions}
         {TABS.filter((tabName) => tabName !== 'file').map((tabName) => (
-          <button
-            key={tabName}
-            className={`ribbon-tab ${tab === tabName ? 'active' : ''}`}
-            onClick={() => {
-              lastRegularTab.current = tabName
-              setTab(tabName)
-              setDropdown(null)
-            }}
-          >
-            {t(TAB_LABEL_KEYS[tabName])}
-          </button>
+          <Fragment key={tabName}>
+            <button
+              className={`ribbon-tab ${tab === tabName ? 'active' : ''}`}
+              onClick={() => {
+                lastRegularTab.current = tabName
+                setTab(tabName)
+                setDropdown(null)
+              }}
+            >
+              {t(TAB_LABEL_KEYS[tabName])}
+            </button>
+            {/* The host's own menus sit after Home; they open host UI rather than a tab. */}
+            {tabName === 'home' &&
+              hostTabs?.map((hostTab) => (
+                <button
+                  key={hostTab.label}
+                  className="ribbon-tab"
+                  onClick={(e) => {
+                    setDropdown(null)
+                    hostTab.run(e.currentTarget.getBoundingClientRect())
+                  }}
+                >
+                  {hostTab.label}
+                </button>
+              ))}
+          </Fragment>
         ))}
         {/* contextual tabs render as plain tabs appended to the row, like current Word */}
         {inTable &&
@@ -1671,79 +1727,6 @@ function RibbonInner({
           </div>
         ) : tab === 'home' ? (
           <>
-            {/* ---- SamuGen AI (first slot: entry + one-click AI actions) ---- */}
-            <div className="ribbon-group">
-              <div className="ribbon-group-items">
-                <button
-                  className={`rb-big ai-entry ${showAi ? 'active' : ''}`}
-                  title={t('aiOpenAssistant')}
-                  onClick={onToggleAi}
-                >
-                  <span className="rb-big-icon">
-                    <SamuGenMark size={26} />
-                  </span>
-                  <span>SamuGen AI</span>
-                </button>
-                <button
-                  className="rb-big ai-entry"
-                  disabled={docEmpty}
-                  title={t('aiSummarizePrompt')}
-                  onClick={() => onAiPreset(t('aiSummarizePrompt'))}
-                >
-                  <span className="rb-big-icon">
-                    <span className="ai-feature-icon" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <rect x="4.5" y="3.5" width="15" height="17" rx="2" />
-                        <path d="M8 8.5h8M8 12h8M8 15.5h4.5" strokeLinecap="round" />
-                      </svg>
-                    </span>
-                  </span>
-                  <span>{t('aiSummarizeBtn')}</span>
-                </button>
-                <button
-                  className="rb-big ai-entry"
-                  disabled={docEmpty}
-                  title={t('aiPolishPrompt')}
-                  onClick={() => onAiPreset(t('aiPolishPrompt'))}
-                >
-                  <span className="rb-big-icon">
-                    <span className="ai-feature-icon" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path
-                          d="M5 19l9.5-9.5a2.1 2.1 0 0 1 3 3L8 22l-4 1 1-4Z"
-                          strokeLinejoin="round"
-                          transform="translate(1.5 -3.5)"
-                        />
-                        <path
-                          d="M5 5.5 5.6 7.4 7.5 8 5.6 8.6 5 10.5 4.4 8.6 2.5 8l1.9-.6L5 5.5Z"
-                          fill="currentColor"
-                          stroke="none"
-                        />
-                      </svg>
-                    </span>
-                  </span>
-                  <span>{t('aiPolishBtn')}</span>
-                </button>
-              </div>
-              <div className="ribbon-group-label">SamuGen AI</div>
-            </div>
-
-            <div className="ribbon-sep" />
-
             {/* ---- Clipboard ---- */}
             <div className="ribbon-group">
               <div className="ribbon-group-items">
@@ -2537,7 +2520,6 @@ function RibbonInner({
             hasDoc={hasDoc}
             dropdown={dropdown}
             setDropdown={setDropdown}
-            onAiPreset={onAiPreset}
             commentCount={commentCount}
             onShowComments={onShowComments}
             canComment={canComment}
@@ -2561,8 +2543,6 @@ function RibbonInner({
             zoom={zoom}
             onZoom={onZoom}
             onZoomFit={onZoomFit}
-            showAi={showAi}
-            onToggleAi={onToggleAi}
             darkCanvas={darkCanvas}
             onDarkCanvas={onDarkCanvas}
             showRuler={showRuler}

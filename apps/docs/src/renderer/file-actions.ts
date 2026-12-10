@@ -50,7 +50,14 @@ import {
   type InkTool,
 } from './editor/ink'
 import { t, getLang } from './i18n/locale'
-import { findNumId, isBlankDocument, parseHtmlFragment, serializeRangeToHtml } from './ai/protocol'
+import {
+  findNumId,
+  isBlankDocument,
+  parseHtmlFragment,
+  resolveImageSizes,
+  serializeRangeToHtml,
+} from './ai/protocol'
+import { htmlToMarkdown } from './markdown'
 import { isDocDirty } from './doc-dirty'
 import { createSaveSerializer } from './save-until-persisted'
 import { checkMissingFonts, collectDocFonts } from './font-check'
@@ -73,9 +80,7 @@ export interface FileActionContext {
   pendingMixedExportRef: { current: boolean | string }
   setStatus: (status: string) => void
   setRecent: (documents: RecentDocument[]) => void
-  setShowAi: (show: boolean) => void
   setDoc: Dispatch<SetStateAction<DocState | null>>
-  setAiPanelKey: Dispatch<SetStateAction<number>>
   setDocCss: (css: string) => void
   setShowPagePreview: (show: boolean) => void
   section: SectionSettings | null
@@ -191,7 +196,6 @@ export async function loadFile(ctx: FileActionContext, outcome: OpenOutcome | nu
     resetEditorHistory(ctx.editor)
     noteDocumentSwapped()
     ctx.setDoc({ parsed, filePath: result.ref, fileName: result.name, hash: result.hash })
-    ctx.setAiPanelKey((k) => k + 1)
     ctx.setDocCss(docStyleCss(parsed))
     ctx.setSection(readSectionSettings(parsed))
     ctx.setSections(readSections(parsed))
@@ -344,9 +348,7 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
       fileName: t('appUntitledDocx'),
       isBlank: true,
     })
-    ctx.setAiPanelKey((k) => k + 1)
     applyBlankDocumentState(ctx, parsed)
-    ctx.setShowAi(true)
     ctx.setStatus(t('appNewDocCreated'))
     return true
   } catch (err) {
@@ -362,6 +364,7 @@ export async function importDocument(
 ): Promise<void> {
   if (!ctx.editor) return
   try {
+    const html = await resolveImageSizes(imported.html)
     const parsed = await resetToBlankDocument(ctx, {
       fileName: imported.name,
       isBlank: false,
@@ -373,7 +376,9 @@ export async function importDocument(
           bullet: findNumId(blank.blocks, 'bullet') ?? ctx.allocateNumId('bullet'),
           ordered: findNumId(blank.blocks, 'ordered') ?? ctx.allocateNumId('ordered'),
         }
-        const nodes = parseHtmlFragment(imported.html, numIds).map(clearAiChanged)
+        const nodes = parseHtmlFragment(html, numIds, { paragraphAfterTables: true }).map(
+          clearAiChanged,
+        )
         // Alignment rides alongside the fragment because its tag set cannot carry it.
         if (imported.align.length !== nodes.length) return nodes
         return nodes.map((node, i) =>
@@ -383,19 +388,22 @@ export async function importDocument(
         )
       },
     })
-    ctx.setAiPanelKey((k) => k + 1)
     applyBlankDocumentState(ctx, parsed)
     // Dirty only when there is nothing behind the document.
     ctx.dirtyRef.current = imported.ref === null
-    // Two vocabularies, because two things happened.
+    // Two vocabularies, because two things happened. The `appImported*` pair names
+    // `.hwpx` in its text, so it is only true for an hwpx import with no file behind
+    // it; every other import takes the neutral wording rather than promising a save
+    // format it will not use.
     const opened = imported.ref !== null
+    const savesAsHwpx = !opened && imported.format === 'hwpx'
     ctx.setStatus(
       imported.droppedImages > 0
-        ? t(opened ? 'appOpenedWithoutImages' : 'appImportedWithoutImages', {
+        ? t(savesAsHwpx ? 'appImportedWithoutImages' : 'appOpenedWithoutImages', {
             name: imported.sourceName,
             n: imported.droppedImages,
           })
-        : t(opened ? 'appOpenedFile' : 'appImported', { name: imported.sourceName }),
+        : t(savesAsHwpx ? 'appImported' : 'appOpenedFile', { name: imported.sourceName }),
     )
   } catch (err) {
     ctx.setStatus(t('appImportFailed', { error: String(err) }))
@@ -424,7 +432,7 @@ export async function exportHwpx(ctx: FileActionContext): Promise<void> {
       ctx.setStatus(t('appExportHwpxEmpty'))
       return
     }
-    const html = serializeRangeToHtml(editor, 0, blockCount - 1)
+    const html = serializeRangeToHtml(editor, 0, blockCount - 1, { images: true })
     const result = await hwpx.exportDocument(doc.fileName, html)
     ctx.setStatus(
       result.ok
@@ -439,6 +447,27 @@ export async function exportHwpx(ctx: FileActionContext): Promise<void> {
 }
 
 /** Hand the document to the user's downloads. */
+/** Download the document as `.html`, `.md` or `.txt` (browser hosts only; the download port knows only .docx/.hwpx). */
+export function downloadText(ctx: FileActionContext, ext: 'html' | 'md' | 'txt'): void {
+  const { doc, editor } = ctx
+  if (!doc || !editor) return
+  const pmDoc = editor.state.doc
+  const html = () => serializeRangeToHtml(editor, 0, pmDoc.childCount - 1, { images: true })
+  const text =
+    ext === 'html'
+      ? html()
+      : ext === 'md'
+        ? htmlToMarkdown(html())
+        : pmDoc.textBetween(0, pmDoc.content.size, '\n')
+  const mime = ext === 'html' ? 'text/html' : ext === 'md' ? 'text/markdown' : 'text/plain'
+  const url = URL.createObjectURL(new Blob([text], { type: mime }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = doc.fileName.replace(/\.[^.]+$/, '') + '.' + ext
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 export async function downloadDocument(ctx: FileActionContext): Promise<void> {
   const { doc, editor } = ctx
   if (!doc || !editor) return
@@ -522,7 +551,7 @@ async function buildSaveBytes(ctx: FileActionContext): Promise<Uint8Array | null
     ctx.setStatus(t('appExportHwpxEmpty'))
     return null
   }
-  const html = serializeRangeToHtml(editor, 0, blockCount - 1)
+  const html = serializeRangeToHtml(editor, 0, blockCount - 1, { images: true })
   return new Uint8Array(await hwpx.convert(html))
 }
 
