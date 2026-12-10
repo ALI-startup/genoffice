@@ -1,7 +1,7 @@
 /** Builds pdf's platform for a browser, from a `WebDocumentStore`. */
 import { extractPagesBytes, insertPdfBytes, savePdf } from '@samugen/pdf-edit'
 import type { AiPort, LanguagePort } from '@samugen/platform'
-import type { WebDocumentStore, WebWindowSlice } from '@samugen/platform-web'
+import type { FrameChildLink, WebDocumentStore, WebWindowSlice } from '@samugen/platform-web'
 import type {
   ExportImagesResult,
   ExtractPagesResult,
@@ -16,10 +16,24 @@ export interface WebPdfPlatformDeps {
   ai: AiPort
   /** The dirty-state / close-guard slice; the Save As trio is added below. */
   window: WebWindowSlice
+  /**
+   * The web shell's frame link when this page is a tab of its strip, `null` when it is a standalone
+   * browser tab.
+   */
+  frame?: FrameChildLink | null
 }
 
 /** pdf's document surface over the File System Access API. */
 export function createWebPdfFilePort(store: WebDocumentStore): PdfFilePort {
+  // Documents a host handed over as bytes: no handle to read or write, so they live here
+  // under refs of our own. Everything that reads or writes a ref goes through these two.
+  const hosted = new Map<string, Uint8Array>()
+  const readBytes = async (ref: string): Promise<Uint8Array> => hosted.get(ref) ?? store.read(ref)
+  const writeBytes = async (ref: string, bytes: Uint8Array): Promise<void> => {
+    if (hosted.has(ref)) hosted.set(ref, bytes)
+    else await store.write(ref, bytes)
+  }
+
   return {
     /**
      * Always null, and honestly so: "pending" means a host queued a document into this view when it
@@ -34,26 +48,49 @@ export function createWebPdfFilePort(store: WebDocumentStore): PdfFilePort {
       return picked ? { ref: picked.ref, name: picked.name } : null
     },
 
-    readFile: async (ref) => toArrayBuffer(await store.read(ref)),
+    readFile: async (ref) => toArrayBuffer(await readBytes(ref)),
+
+    openBytes: async (bytes, name) => {
+      const ref = `hosted:${Date.now()}:${name}`
+      hosted.set(ref, bytes)
+      return { ref, name }
+    },
 
     save: ({ ref, target, ...edits }): Promise<SavePdfResult> =>
       attempt(async () => {
         // Save As reads the source and writes somewhere else; an in-place save reads and writes the
         // same document.
-        const io =
-          target === undefined
-            ? store.bytesIo(ref)
-            : {
-                read: () => store.read(ref),
-                write: (bytes: Uint8Array) => store.write(target, bytes),
-              }
+        const io = {
+          read: () => readBytes(ref),
+          write: (bytes: Uint8Array) =>
+            target === undefined ? writeBytes(ref, bytes) : store.write(target, bytes),
+        }
         await savePdf(io, edits)
         return { ok: true } as const
       }),
 
+    saveCopy: ({ ref, suggestedName, ...edits }): Promise<ExtractPagesResult> =>
+      attempt(async () => {
+        // The edits are applied in memory only: the source is read, never written back.
+        let copy: Uint8Array | null = null
+        await savePdf({ read: () => readBytes(ref), write: async (bytes) => void (copy = bytes) }, edits)
+        const savedAs = copy === null ? null : await store.saveBytesAs(suggestedName, copy)
+        return savedAs === null
+          ? ({ ok: true, canceled: true } as const)
+          : ({ ok: true, savedPath: savedAs } as const)
+      }),
+
+    // Same in-memory pass as saveCopy, handed back instead of saved: a frame host sends
+    // these to its agent as the "current" document.
+    currentBytes: async ({ ref, ...edits }) => {
+      let copy: Uint8Array | null = null
+      await savePdf({ read: () => readBytes(ref), write: async (bytes) => void (copy = bytes) }, edits)
+      return copy
+    },
+
     extractPages: ({ ref, pages, suggestedName }): Promise<ExtractPagesResult> =>
       attempt(async () => {
-        const extracted = await extractPagesBytes(await store.read(ref), pages)
+        const extracted = await extractPagesBytes(await readBytes(ref), pages)
         const savedAs = await store.saveBytesAs(suggestedName, extracted)
         return savedAs === null
           ? ({ ok: true, canceled: true } as const)
@@ -64,10 +101,10 @@ export function createWebPdfFilePort(store: WebDocumentStore): PdfFilePort {
       attempt(async () => {
         const other = await store.pickBytes()
         if (other === null) return { ok: true, canceled: true } as const
-        const { merged, count } = await insertPdfBytes(await store.read(ref), other, afterPageIndex)
+        const { merged, count } = await insertPdfBytes(await readBytes(ref), other, afterPageIndex)
         // Electron writes the merge back immediately, and so does this: the
         // renderer reloads from the document straight after.
-        await store.write(ref, merged)
+        await writeBytes(ref, merged)
         return { ok: true, insertedCount: count } as const
       }),
 
@@ -92,9 +129,18 @@ export function createWebPdfFilePort(store: WebDocumentStore): PdfFilePort {
 export function createWebPdfWindowPort(
   slice: WebWindowSlice,
   store: WebDocumentStore,
+  frame: FrameChildLink | null = null,
 ): PdfWindowPort {
   return {
     ...slice,
+    ...(frame !== null
+      ? {
+          onToolCall: (run: Parameters<FrameChildLink['onToolCall']>[0]) => frame.onToolCall(run),
+          notifyDocumentChanged: () => frame.notifyDocumentChanged(),
+          requestExpand: () => frame.requestExpand(),
+          requestHostAction: (action: string) => frame.requestHostAction(action),
+        }
+      : {}),
     onSaveAsRequest: () => () => {
       // Subscribing is legitimate; being called back never happens here.
     },
@@ -112,7 +158,7 @@ export function createWebPdfPlatform(deps: WebPdfPlatformDeps): PdfPlatform {
   return {
     language: deps.language,
     ai: deps.ai,
-    window: createWebPdfWindowPort(deps.window, deps.store),
+    window: createWebPdfWindowPort(deps.window, deps.store, deps.frame ?? null),
     file: createWebPdfFilePort(deps.store),
   }
 }

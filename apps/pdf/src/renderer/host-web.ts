@@ -37,13 +37,15 @@ export const createPdfPlatform: CreatePdfPlatform = async () => {
     handles: createIndexedDbHandleStore(indexedDB, `${DOCUMENT_DB_NAME}-pdf`),
     pickers: browserFilePickers(),
   })
+  // The frame link is non-null only when the web shell hosts this page in its tab strip, which it
+  // signals with a query parameter.
+  const frame = createFrameChildLink()
   const platform = createWebPdfPlatform({
     store,
     language: createWebLanguagePort(browserLanguageEnv()),
     ai: createWebAiPort(),
-    // The frame link is non-null only when the web shell hosts this page in its tab strip, which it
-    // signals with a query parameter.
-    window: createWebWindowPort(window, createFrameChildLink()),
+    window: createWebWindowPort(window, frame),
+    frame,
   })
   return { ...platform, file: titledOpen(platform.file) }
 }
