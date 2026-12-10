@@ -713,7 +713,9 @@ export function Ribbon({
   onRedo,
   onSaveAs,
   onExportPdf,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- print and export-as-images are hidden for now
   onPrint,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- print and export-as-images are hidden for now
   onExportImages,
   onFormat,
   zoom,

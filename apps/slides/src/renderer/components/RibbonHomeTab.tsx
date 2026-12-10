@@ -4,9 +4,13 @@ import { saveEditSelection } from '../TextEditOverlay'
 import { armColorInput } from '../color-input'
 import { displayFontFamily } from '../konva-adapter'
 import {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   SamuGenMark,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   IconAiBeautify,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   IconAiFactCheck,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   IconAiImage,
   IconAlignCenter,
   IconAlignJustify,
@@ -50,6 +54,7 @@ import {
 
 export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
   const {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
     aiOpen,
     brushMode,
     canDistribute,
@@ -57,6 +62,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
     curFontFamily,
     curFontSizeMixed,
     curFontSizePt,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
     deckEmpty,
     editing,
     formatOpen,
@@ -68,6 +74,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
     onAddSection,
     onAddSlide,
     onAddSlideWithLayout,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
     onAiPreset,
     onAlign,
     onArrange,
@@ -88,6 +95,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
     onStrike,
     onTextColor,
     onTextToggle,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
     onToggleAi,
     onToggleFormat,
     arrangeOpen,

@@ -53,8 +53,10 @@ import { EquationDialog, HeaderFooterDialog, LinkDialog } from './components/Ins
 import { CutoutDialog } from './components/CutoutDialog'
 import { SelectionAiMenu } from './components/SelectionAiMenu'
 import type { ChartPresetDef, IconDef, SmartArtDef, WordArtPreset } from './insert-presets'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
 import { SamuGenMark, IconAiBeautify, IconAiFactCheck, IconAiImage } from './components/icons'
 import { t, useI18n } from './i18n/locale'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
 import { AiPanel } from './ai/AiPanel'
 import { ChartDataDialog } from './components/ChartDataDialog'
 import type { BrushFormat } from './format-brush'
@@ -216,6 +218,7 @@ export function App() {
     document.title = deckName || 'SamuGen Slides'
   }, [deckName])
   /** AiPanel reset key: incremented only on applyOpen (open/new file), not on draft path updates */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const [aiPanelKey, setAiPanelKey] = useState(0)
   /** Theme body default font (fallback for the font box when the selection has no text element) */
   const [defaultFont, setDefaultFont] = useState<string | null>(null)
@@ -319,7 +322,9 @@ export function App() {
   }, [autoSave])
   const [showAi, setShowAi] = useState(() => localStorage.getItem('ai-slides-show-ai') !== '0')
   const [showFormat, setShowFormat] = useState(false)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const [aiSettings, setAiSettings] = useState<AiSettings | null>(null)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const [aiPreset, setAiPreset] = useState<{
     text: string
     nonce: number
@@ -992,6 +997,7 @@ export function App() {
     [],
   )
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const applyDeck = useCallback((all: RenderSlide[], goTo?: number) => {
     setSlides(all)
     if (goTo != null) setCurrent(goTo)

@@ -5,6 +5,7 @@ import type { CSSProperties, ReactElement, ReactNode, RefObject } from 'react'
 import { GlobalWorkerOptions, TextLayer, getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
 import { AiPanel, SamuGenMark } from './ai/AiPanel'
 import type { PdfAiDeps } from './ai/tools'
 import {
@@ -575,6 +576,7 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageInput, setPageInput] = useState('1')
   const [sidebar, setSidebar] = useState<'thumbs' | 'outline' | null>('thumbs')
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const [aiCollapsed, setAiCollapsed] = useState(false)
   const [fileMenuOpen, setFileMenuOpen] = useState(false)
   const [spread, setSpread] = useState<1 | 2>(1)
@@ -1557,6 +1559,7 @@ export default function App() {
     })
 
   /** Capability surface for AI tools; rebuilt each render (AiPanel mirrors it via refs to get the latest) */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- AI panel is disabled for now
   const aiApi: PdfAiDeps = {
     doc: () => doc,
     fileName: () => fileName,
