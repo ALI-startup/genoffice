@@ -374,6 +374,12 @@ function fakeFrame() {
         state.save = run
       },
       reportCloseSave: (ok) => state.reported.push(ok),
+      onToolCall: () => {},
+      notifyDocumentChanged: () => {},
+      requestExpand: () => {},
+      requestHostAction: () => {},
+      requestSelectionAction: () => {},
+      requestOpenFile: () => {},
       dispose: () => {},
     },
   }
