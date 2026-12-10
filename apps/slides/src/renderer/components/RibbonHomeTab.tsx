@@ -133,6 +133,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
   }
   return (
     <>
+      {/* SamuGen AI group, disabled for now
       <Group label="SamuGen AI">
         <button
           className={`rb-big ai-entry${aiOpen ? ' active' : ''}`}
@@ -185,6 +186,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
         </button>
       </Group>
       <div className="ribbon-sep" />
+      */}
       <Group label={t('ribbonGroupClipboard')}>
         <button
           className="rb-big"

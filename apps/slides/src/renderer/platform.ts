@@ -158,10 +158,22 @@ export type SlidesWindowPort = Pick<
    * and friends). Absent when nothing hosts this page in a frame.
    */
   onToolCall?: (run: (call: { name: string; input: unknown }) => Promise<ToolCallOutcome>) => void
+  /**
+   * Tell the host the deck changed, for a host that keeps documents of its own (the
+   * shell stores one per chat session). Absent without a host.
+   */
+  notifyDocumentChanged?: () => void
   /** Ask the host for the whole window, or to give it back. Absent without a host. */
   requestExpand?: () => void
   /** Hand the host a menu item it owns, such as `close-editor`. Absent without a host. */
   requestHostAction?: (action: string) => void
+  /** An AI action picked from the text selection menu; the host runs it. Absent without a host. */
+  requestSelectionAction?: (
+    action: string,
+    text: string,
+    rect: { left: number; top: number; width: number; height: number },
+    instruction?: string,
+  ) => void
 }
 
 /** The UI language: the current one, switching it, and every other editor hearing about it. */

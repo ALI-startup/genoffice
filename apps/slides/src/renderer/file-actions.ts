@@ -4,7 +4,7 @@ import type { RenderSlide } from '@samugen/pptx-render'
 import type { ActionCtx } from './action-context'
 import { renderSlidesToPngBase64 } from './export-render'
 import { t } from './i18n/locale'
-import { slidesDoc, slidesFile } from './platform'
+import { slidesDoc, slidesFile, slidesWindow } from './platform'
 import { slidesPlatform } from './platform'
 
 /**
@@ -109,7 +109,12 @@ export async function exportPdf(ctx: ActionCtx): Promise<void> {
     return
   }
   const port = slidesPlatform().pdfExport
-  if (!port) return
+  if (!port) {
+    // No PDF pipeline here (a browser): a host that embeds this page may have one.
+    await flushActiveEdit(ctx)
+    slidesWindow().requestHostAction?.('export-pdf')
+    return
+  }
   const target = await port.pickExportPdfPath(`${exportBaseName(ctx)}.pdf`)
   if (!target) return
   ctx.setStatus(t('appExportPdfProgress'))

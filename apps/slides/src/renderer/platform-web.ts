@@ -509,8 +509,15 @@ export function createWebSlidesWindowPort(
     ...(frame !== null
       ? {
           onToolCall: (run: Parameters<FrameChildLink['onToolCall']>[0]) => frame.onToolCall(run),
+          notifyDocumentChanged: () => frame.notifyDocumentChanged(),
           requestExpand: () => frame.requestExpand(),
           requestHostAction: (action: string) => frame.requestHostAction(action),
+          requestSelectionAction: (
+            action: string,
+            text: string,
+            rect: { left: number; top: number; width: number; height: number },
+            instruction?: string,
+          ) => frame.requestSelectionAction(action, text, rect, instruction),
         }
       : {}),
   }
