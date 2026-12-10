@@ -620,7 +620,6 @@ export function App() {
 
   useEffect(() => docsPlatform().window.onTeardown(() => setTornDown(true)), [])
 
-
   // Crash-recovery copy: while the document is dirty, push a serialized
   // copy to the main process every 30s; a normal save (or discarding on close) removes
   // it, and reopening the file offers Restore/Discard when a newer copy exists.
@@ -902,7 +901,8 @@ export function App() {
         const input = (call.input ?? {}) as { html?: unknown; name?: unknown }
         const html = typeof input.html === 'string' ? input.html : ''
         if (html === '') return { ok: false, output: 'host:load_document needs an html fragment.' }
-        const name = typeof input.name === 'string' && input.name !== '' ? input.name : t('appUntitledDocx')
+        const name =
+          typeof input.name === 'string' && input.name !== '' ? input.name : t('appUntitledDocx')
         await loadFile({
           kind: 'import',
           imported: {
@@ -969,7 +969,8 @@ export function App() {
         const binary = atob(input.base64)
         const bytes = new Uint8Array(binary.length)
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-        const name = typeof input.name === 'string' && input.name !== '' ? input.name : t('appUntitledDocx')
+        const name =
+          typeof input.name === 'string' && input.name !== '' ? input.name : t('appUntitledDocx')
         await loadFile({
           kind: 'document',
           // No handle: this came from the shell's store, not from a file the user
@@ -991,7 +992,8 @@ export function App() {
       if (call.name === 'host:apply_at_selection') {
         const input = (call.input ?? {}) as { html?: unknown; mode?: unknown }
         const html = typeof input.html === 'string' ? input.html : ''
-        if (html === '') return { ok: false, output: 'host:apply_at_selection needs an html fragment.' }
+        if (html === '')
+          return { ok: false, output: 'host:apply_at_selection needs an html fragment.' }
         const range = selectionAiRangeRef.current
         if (range === null) return { ok: false, output: 'No remembered selection to apply to.' }
         if (range.to > editor.state.doc.content.size) {
@@ -2647,7 +2649,11 @@ export function App() {
                     className="ribbon-tab"
                     // English only: adding a key across all nineteen locale maps for
                     // one tooltip was not worth it. Translate when it earns its place.
-                    title={hostExpanded ? 'Restore the editor pane' : 'Expand the editor to the full window'}
+                    title={
+                      hostExpanded
+                        ? 'Restore the editor pane'
+                        : 'Expand the editor to the full window'
+                    }
                     onClick={() => docsPlatform().window.requestExpand?.()}
                   >
                     <svg

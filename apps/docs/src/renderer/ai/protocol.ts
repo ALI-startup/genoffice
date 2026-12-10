@@ -321,7 +321,9 @@ export function serializeRangeToHtml(
       if (opts?.images && node.attrs?.blockType === 'image' && imageDataUrl) {
         const w = Number(node.attrs?.imageWidthPx)
         const h = Number(node.attrs?.imageHeightPx)
-        parts.push(`<img src="${imageDataUrl}"${w ? ` width="${w}"` : ''}${h ? ` height="${h}"` : ''}>`)
+        parts.push(
+          `<img src="${imageDataUrl}"${w ? ` width="${w}"` : ''}${h ? ` height="${h}"` : ''}>`,
+        )
       } else if (formula?.latex) {
         // full LaTeX recovered: the model can rewrite the formula losslessly
         parts.push(`<formula>${escapeHtml(formula.latex)}</formula>`)
@@ -627,8 +629,8 @@ function nestedTables(cell: Element, table: Element): TableModel[] {
 
 /** `<colgroup>` widths in twips, from `<col style="width:…pt">`. */
 function colgroupWidthsTwips(table: Element): number[] | null {
-  const widths = Array.from(table.querySelectorAll(':scope > colgroup > col')).map(
-    (col) => Math.round(Number(/width:\s*([\d.]+)pt/.exec(col.getAttribute('style') ?? '')?.[1]) * 20),
+  const widths = Array.from(table.querySelectorAll(':scope > colgroup > col')).map((col) =>
+    Math.round(Number(/width:\s*([\d.]+)pt/.exec(col.getAttribute('style') ?? '')?.[1]) * 20),
   )
   return widths.length > 0 && widths.every((w) => w > 0) ? widths : null
 }
@@ -640,7 +642,9 @@ function colgroupWidthsTwips(table: Element): number[] | null {
  */
 function tableElementToModel(el: Element): TableModel | null {
   const trs = Array.from(
-    el.querySelectorAll(':scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr'),
+    el.querySelectorAll(
+      ':scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr',
+    ),
   )
   const rawRows = trs.map((tr) => Array.from(tr.children).filter((c) => /^t[hd]$/i.test(c.tagName)))
   if (rawRows.every((r) => r.length === 0)) return null

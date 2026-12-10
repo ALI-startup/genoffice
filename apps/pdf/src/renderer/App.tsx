@@ -836,13 +836,16 @@ export default function App() {
         const binary = atob(input.base64)
         const bytes = new Uint8Array(binary.length)
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-        const name = typeof input.name === 'string' && input.name !== '' ? input.name : 'document.pdf'
+        const name =
+          typeof input.name === 'string' && input.name !== '' ? input.name : 'document.pdf'
         // Same reset `pickAndOpen` does: a different file starts without the previous password.
         passwordRef.current = undefined
         setPwInput('')
         setPwWrong(false)
         setStatus('loading')
-        await openDoc(...(await open(bytes, name).then((p) => [p.ref, p.name, p.location] as const)))
+        await openDoc(
+          ...(await open(bytes, name).then((p) => [p.ref, p.name, p.location] as const)),
+        )
         // The shell reads the document's name off the frame title, as it does for files
         // opened through the picker (see titledOpen).
         document.title = name
@@ -1909,7 +1912,9 @@ export default function App() {
           {pdfPlatform().window.requestExpand && (
             <button
               className="qa-btn"
-              title={hostExpanded ? 'Restore the editor pane' : 'Expand the editor to the full window'}
+              title={
+                hostExpanded ? 'Restore the editor pane' : 'Expand the editor to the full window'
+              }
               onClick={() => pdfPlatform().window.requestExpand?.()}
             >
               <svg

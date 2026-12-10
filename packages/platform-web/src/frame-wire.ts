@@ -170,7 +170,13 @@ export function parseFrameToShell(
         typeof rect.height === 'number'
           ? { rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height } }
           : {}
-      return { protocol: FRAME_PROTOCOL, kind: 'host-action', frameId: data.frameId, action: data.action, ...box }
+      return {
+        protocol: FRAME_PROTOCOL,
+        kind: 'host-action',
+        frameId: data.frameId,
+        action: data.action,
+        ...box,
+      }
     }
     case 'selection-action': {
       if (!isNonEmptyString(data.action) || typeof data.text !== 'string') return null
@@ -196,7 +202,13 @@ export function parseFrameToShell(
     }
     case 'open-file':
       if (!isNonEmptyString(data.name) || !(data.bytes instanceof ArrayBuffer)) return null
-      return { protocol: FRAME_PROTOCOL, kind: 'open-file', frameId: data.frameId, name: data.name, bytes: data.bytes }
+      return {
+        protocol: FRAME_PROTOCOL,
+        kind: 'open-file',
+        frameId: data.frameId,
+        name: data.name,
+        bytes: data.bytes,
+      }
     case 'close-check-result':
       if (!isNonEmptyString(data.requestId) || typeof data.dirty !== 'boolean') return null
       return {

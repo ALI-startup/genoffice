@@ -73,7 +73,10 @@ export function createWebPdfFilePort(store: WebDocumentStore): PdfFilePort {
       attempt(async () => {
         // The edits are applied in memory only: the source is read, never written back.
         let copy: Uint8Array | null = null
-        await savePdf({ read: () => readBytes(ref), write: async (bytes) => void (copy = bytes) }, edits)
+        await savePdf(
+          { read: () => readBytes(ref), write: async (bytes) => void (copy = bytes) },
+          edits,
+        )
         const savedAs = copy === null ? null : await store.saveBytesAs(suggestedName, copy)
         return savedAs === null
           ? ({ ok: true, canceled: true } as const)
@@ -84,7 +87,10 @@ export function createWebPdfFilePort(store: WebDocumentStore): PdfFilePort {
     // these to its agent as the "current" document.
     currentBytes: async ({ ref, ...edits }) => {
       let copy: Uint8Array | null = null
-      await savePdf({ read: () => readBytes(ref), write: async (bytes) => void (copy = bytes) }, edits)
+      await savePdf(
+        { read: () => readBytes(ref), write: async (bytes) => void (copy = bytes) },
+        edits,
+      )
       return copy
     },
 

@@ -839,7 +839,9 @@ export function App() {
         const bytes = new Uint8Array(binary.length)
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
         const name =
-          typeof input.name === 'string' && input.name !== '' ? input.name : t('appUntitledPresentation')
+          typeof input.name === 'string' && input.name !== ''
+            ? input.name
+            : t('appUntitledPresentation')
         applyOpen(await open(bytes, name, FIT_WIDTH))
         return { ok: true, output: `Opened ${name}.` }
       }
@@ -882,7 +884,8 @@ export function App() {
       if (call.name === 'host:apply_at_selection') {
         const input = (call.input ?? {}) as { html?: unknown; mode?: unknown }
         const html = typeof input.html === 'string' ? input.html : ''
-        if (html === '') return { ok: false, output: 'host:apply_at_selection needs an html fragment.' }
+        if (html === '')
+          return { ok: false, output: 'host:apply_at_selection needs an html fragment.' }
         const target = selectionAiRef.current
         if (target === null) return { ok: false, output: 'No remembered selection to apply to.' }
         const body = new DOMParser().parseFromString(html, 'text/html').body
@@ -2279,7 +2282,11 @@ export function App() {
                 <>
                   <button
                     className="ribbon-tab"
-                    title={hostExpanded ? 'Restore the editor pane' : 'Expand the editor to the full window'}
+                    title={
+                      hostExpanded
+                        ? 'Restore the editor pane'
+                        : 'Expand the editor to the full window'
+                    }
                     onClick={() => slidesWindow().requestExpand?.()}
                   >
                     <svg
@@ -3318,7 +3325,11 @@ export function App() {
           firedKey={selectionAiFiredKey}
           onFired={setSelectionAiFiredKey}
           onAction={(payload) => {
-            selectionAiRef.current = { slideIndex: current, sourceId: editing.sourceId, text: payload.text }
+            selectionAiRef.current = {
+              slideIndex: current,
+              sourceId: editing.sourceId,
+              text: payload.text,
+            }
             slidesWindow().requestSelectionAction?.(
               payload.action,
               payload.text,

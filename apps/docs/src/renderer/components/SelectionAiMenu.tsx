@@ -168,8 +168,7 @@ export function SelectionAiMenu({
   // Above the selection when it clears the ribbon, else flipped below it — the
   // old menu's tippy placement did the same.
   const MENU_HEIGHT = 118
-  const ribbonBottom =
-    document.querySelector('.ribbon')?.getBoundingClientRect().bottom ?? 0
+  const ribbonBottom = document.querySelector('.ribbon')?.getBoundingClientRect().bottom ?? 0
   const top =
     anchor.top - MENU_HEIGHT >= ribbonBottom + 4
       ? anchor.top - MENU_HEIGHT
@@ -209,7 +208,11 @@ export function SelectionAiMenu({
           <IconFileText />
           <span>{t('selTemplate')}</span>
         </button>
-        <button type="button" className="sel-ai-item sel-ai-item-red" onClick={() => fire('feedback')}>
+        <button
+          type="button"
+          className="sel-ai-item sel-ai-item-red"
+          onClick={() => fire('feedback')}
+        >
           <IconShieldCheck />
           <span>{t('selFeedback')}</span>
         </button>

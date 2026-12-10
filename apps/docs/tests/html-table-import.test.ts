@@ -114,7 +114,13 @@ describe('html table import', () => {
     const types = (nodes: PmNode[]) => nodes.map((n) => n.type)
     expect(types(parseHtmlFragment(html, numIds))).toEqual(['docTable', 'docTable', 'docParagraph'])
     const spaced = parseHtmlFragment(html, numIds, { paragraphAfterTables: true })
-    expect(types(spaced)).toEqual(['docTable', 'docParagraph', 'docTable', 'docParagraph', 'docParagraph'])
+    expect(types(spaced)).toEqual([
+      'docTable',
+      'docParagraph',
+      'docTable',
+      'docParagraph',
+      'docParagraph',
+    ])
     expect(spaced[1].content).toBeUndefined()
   })
 

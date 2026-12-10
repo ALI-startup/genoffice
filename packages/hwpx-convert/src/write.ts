@@ -78,14 +78,21 @@ function ensureNodeGlobals(): void {
 /** Natural pixel size read straight off PNG/GIF/JPEG headers. */
 function imagePixelSize(bytes: Uint8Array): { width: number; height: number } | null {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  if (bytes[0] === 0x89 && bytes[1] === 0x50) return { width: v.getUint32(16), height: v.getUint32(20) }
+  if (bytes[0] === 0x89 && bytes[1] === 0x50)
+    return { width: v.getUint32(16), height: v.getUint32(20) }
   if (bytes[0] === 0x47 && bytes[1] === 0x49)
     return { width: v.getUint16(6, true), height: v.getUint16(8, true) }
   if (bytes[0] === 0xff && bytes[1] === 0xd8) {
     let i = 2
     while (i + 9 < bytes.length && bytes[i] === 0xff) {
       const marker = bytes[i + 1]
-      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc
+      ) {
         return { width: v.getUint16(i + 7), height: v.getUint16(i + 5) }
       }
       i += 2 + v.getUint16(i + 2)

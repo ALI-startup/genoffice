@@ -168,8 +168,7 @@ export type DocsWindowPort = Pick<WindowPort, 'onCloseSaveRequest' | 'reportClos
    * never asks — the desktop shell has no such channel.
    */
   onToolCall:
-    | ((run: (call: { name: string; input: unknown }) => Promise<ToolCallOutcome>) => void)
-    | null
+    ((run: (call: { name: string; input: unknown }) => Promise<ToolCallOutcome>) => void) | null
   /**
    * Tell the host the document changed, for a host that keeps documents of its own
    * (the shell stores one per chat session). Null on a host that does not.
@@ -185,7 +184,10 @@ export type DocsWindowPort = Pick<WindowPort, 'onCloseSaveRequest' | 'reportClos
    * is no host — the item is then not offered.
    */
   requestHostAction:
-    | ((action: string, rect?: { left: number; top: number; width: number; height: number }) => void)
+    | ((
+        action: string,
+        rect?: { left: number; top: number; width: number; height: number },
+      ) => void)
     | null
   /**
    * Hand the host an AI action picked from the frame's selection menu. The host

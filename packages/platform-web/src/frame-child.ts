@@ -187,7 +187,13 @@ export function createFrameChildLink(
       action: string,
       rect?: { left: number; top: number; width: number; height: number },
     ): void {
-      post({ protocol: FRAME_PROTOCOL, kind: 'host-action', frameId, action, ...(rect ? { rect } : {}) })
+      post({
+        protocol: FRAME_PROTOCOL,
+        kind: 'host-action',
+        frameId,
+        action,
+        ...(rect ? { rect } : {}),
+      })
     },
     requestSelectionAction(
       action: string,
