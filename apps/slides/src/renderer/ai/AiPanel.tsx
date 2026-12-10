@@ -1,4 +1,6 @@
 import { openExternalUrl } from '@samugen/platform-web'
+import { randomId } from '@samugen/secure-context'
+import { copyText } from '@samugen/secure-context/clipboard'
 import { slidesAi, slidesAttachments, slidesDoc } from '../platform'
 import { slidesPlatform } from '../platform'
 import React, { useEffect, useRef, useState, useCallback } from 'react'
@@ -411,7 +413,7 @@ export function AiPanel({
           resolve({ ok: false, error: tGlobal('aiErrStopped'), errKind: 'stopped' })
           return
         }
-        const requestId = crypto.randomUUID()
+        const requestId = randomId()
         let buf = ''
         let settled = false
         const finish = (r: LlmResult, cancelUpstream = false) => {
@@ -1097,7 +1099,7 @@ export function AiPanel({
   }
 
   const copyMessage = (text: string, idx: number) => {
-    void navigator.clipboard.writeText(text)
+    copyText(text)
     setCopiedIdx(idx)
     window.setTimeout(() => setCopiedIdx((cur) => (cur === idx ? null : cur)), 1200)
   }

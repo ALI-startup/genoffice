@@ -1,7 +1,11 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    // `@samugen/secure-context` (imported by src/protection.ts) types its `crypto.subtle` digest
+    // call against the DOM `SubtleCrypto`/`BufferSource` types; the engine itself still only uses
+    // Node-shimmed globals (atob/btoa via @types/node).
+    "lib": ["ES2022", "DOM"]
   },
   "include": ["src", "tests", "scripts"]
 }

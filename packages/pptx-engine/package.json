@@ -17,6 +17,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@samugen/secure-context": "*",
     "fast-xml-parser": "^5.3.4",
     "jszip": "^3.10.1"
   },

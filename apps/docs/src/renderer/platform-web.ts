@@ -4,6 +4,7 @@
  */
 import type { AiPort, AttachmentsPort, DiskFileState, LanguagePort } from '@samugen/platform'
 import { isExternallyModified } from '@samugen/platform'
+import { sha256Hex as secureSha256Hex } from '@samugen/secure-context'
 import type {
   FilePickers,
   FrameChildLink,
@@ -580,10 +581,7 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 /** sha256 as lowercase hex, matching the main process's `sha256Hex`. */
 async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string> {
   const view = ArrayBuffer.isView(data) ? data : new Uint8Array(data)
-  // The cast is the same one the other hosts' hashes carry: TS models BufferSource as
-  // holding an `ArrayBuffer`, and a `Uint8Array<ArrayBufferLike>` does not fit that.
-  const digest = await crypto.subtle.digest('SHA-256', view as unknown as BufferSource)
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return secureSha256Hex(view)
 }
 
 /** Bytes → raw base64, without the `data:` prefix. Chunked: spreading megabytes blows the argument limit. */

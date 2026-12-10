@@ -9,6 +9,7 @@ import {
   type AttachmentMeta,
   type AttachmentRef,
 } from '@samugen/platform'
+import { copyText } from '@samugen/secure-context/clipboard'
 import type { PmNode } from '../editor/convert'
 import { docsPlatform } from '../platform'
 import { findNumId, type NumIds } from './protocol'
@@ -482,7 +483,7 @@ export function AiPanel({
   }
 
   const copyMessage = (text: string, idx: number) => {
-    void navigator.clipboard.writeText(text)
+    copyText(text)
     setCopiedIdx(idx)
     window.setTimeout(() => setCopiedIdx((cur) => (cur === idx ? null : cur)), 1200)
   }

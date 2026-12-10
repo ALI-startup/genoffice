@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
+import { hasClipboard } from '@samugen/secure-context/clipboard'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { fontFamiliesFor } from '../font-list'
 import { cssFontFamily } from '../line-metrics'
@@ -195,11 +196,11 @@ export function EditorContextMenu({
       })}
       {item(t('appPaste'), {
         key: '⌘V',
-        disabled: !canEdit,
+        disabled: !canEdit || !hasClipboard(),
         onClick: run(() => void clipboard('paste')),
       })}
       {item(t('appPastePlain'), {
-        disabled: !canEdit,
+        disabled: !canEdit || !hasClipboard(),
         onClick: run(() => void clipboard('pastePlain')),
       })}
       <div className="ctx-sep" />

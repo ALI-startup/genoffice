@@ -21,7 +21,8 @@
     "@samugen/file-parse": "*",
     "@samugen/i18n": "*",
     "@samugen/pdf-edit": "*",
-    "@samugen/platform": "*"
+    "@samugen/platform": "*",
+    "@samugen/secure-context": "*"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

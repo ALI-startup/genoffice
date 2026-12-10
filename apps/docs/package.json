@@ -23,6 +23,7 @@
     "@samugen/platform": "*",
     "@samugen/platform-web": "*",
     "@samugen/project-store": "*",
+    "@samugen/secure-context": "*",
     "@samugen/ui": "*",
     "@tiptap/core": "^3.28.0",
     "@tiptap/extensions": "^3.28.0",
