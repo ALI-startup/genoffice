@@ -1,6 +1,7 @@
 import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { ChainedCommands, Editor } from '@tiptap/core'
+import { hasClipboard } from '@samugen/secure-context/clipboard'
 import type { Command } from '@tiptap/pm/state'
 import {
   addColumnAfter,
@@ -1732,7 +1733,7 @@ function RibbonInner({
               <div className="ribbon-group-items">
                 <button
                   className="rb-big"
-                  disabled={!canEdit}
+                  disabled={!canEdit || !hasClipboard()}
                   onClick={() => void clipboard('paste')}
                 >
                   <span className="rb-big-icon">

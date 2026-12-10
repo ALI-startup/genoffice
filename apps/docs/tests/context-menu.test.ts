@@ -11,6 +11,16 @@ import {
   ParagraphDialog,
 } from '../src/renderer/components/ContextMenu'
 
+// jsdom has no Clipboard API; stub one so Paste's enabled state reflects `canEdit` here, as it
+// does in a real secure-context browser — this file is not testing the HTTP-clipboard guard itself.
+if (!navigator.clipboard) {
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { read: vi.fn(), readText: vi.fn(), writeText: vi.fn() },
+    writable: true,
+    configurable: true,
+  })
+}
+
 function createEditor(paraAttrs: Record<string, unknown> = {}): Editor {
   return new Editor({
     element: document.createElement('div'),

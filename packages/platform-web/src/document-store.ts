@@ -1,5 +1,6 @@
 /** The browser's answer to "what is a DocumentRef?". */
 import type { PdfBytesIo } from '@samugen/pdf-edit'
+import { randomId } from '@samugen/secure-context'
 import {
   ensurePermission,
   FilePermissionDeniedError,
@@ -78,7 +79,7 @@ export class WebDocumentStore {
     this.pickers = options.pickers
     this.fileTypes = options.fileTypes ?? PDF_FILE_TYPES
     this.pickerId = options.pickerId ?? 'samugen-pdf'
-    this.newRef = options.newRef ?? (() => crypto.randomUUID())
+    this.newRef = options.newRef ?? (() => randomId())
     this.now = options.now ?? (() => Date.now())
   }
 

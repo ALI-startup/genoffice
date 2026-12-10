@@ -1,3 +1,4 @@
+import { sha512 } from '@samugen/secure-context'
 import type { DocProtection } from './types'
 
 /**
@@ -41,9 +42,7 @@ async function iteratedSha512(
   salt: Uint8Array,
   spinCount: number,
 ): Promise<Uint8Array> {
-  const subtle = globalThis.crypto.subtle
-  const digest = async (bytes: Uint8Array) =>
-    new Uint8Array(await subtle.digest('SHA-512', bytes as unknown as ArrayBuffer))
+  const digest = async (bytes: Uint8Array) => sha512(bytes)
   let hash = await digest(concat(salt, utf16le(password)))
   const iter = new Uint8Array(4)
   const view = new DataView(iter.buffer)

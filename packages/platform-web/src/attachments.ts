@@ -7,6 +7,7 @@ import type {
   AttachmentReadResult,
   AttachmentRef,
 } from '@samugen/platform'
+import { randomId } from '@samugen/secure-context'
 import type { WebFile } from './fs-access.js'
 import type { MultiFilePicker } from './fs-access.js'
 
@@ -95,7 +96,7 @@ interface HeldAttachment {
 }
 
 export function createWebAttachmentsPort(options: WebAttachmentsOptions): AttachmentsPort {
-  const newRef = options.newRef ?? (() => crypto.randomUUID())
+  const newRef = options.newRef ?? (() => randomId())
   const cacheLimit = options.textCacheSize ?? 8
   /** The private ref → blob mapping. Nothing outside this closure can read it. */
   const held = new Map<AttachmentRef, HeldAttachment>()
