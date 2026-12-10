@@ -1816,8 +1816,9 @@ export interface ReplaceOptions {
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
- * Deck-wide replace (matches within a run; cross-run matches are not handled — consistent with
- * byte-faithful run-structure patches).
+ * Deck-wide replace. A match may span several runs of one paragraph (PowerPoint splits one
+ * sentence into runs freely): the replacement goes into the first run it touches and the
+ * matched tail is cut out of the following ones, so the run structure itself stays put.
  */
 export function replaceAllInDeck(
   deck: SlideDeck,
@@ -1833,24 +1834,42 @@ export function replaceAllInDeck(
 
   const replaceInParagraphs = (paragraphs: Paragraph[]): boolean => {
     let hit = false
-    for (const p of paragraphs)
+    for (const p of paragraphs) {
+      if (budget <= 0) return hit
+      // The paragraph's text with each run's start offset; a field run is a wall no match crosses.
+      let joined = ''
+      const starts: number[] = []
       for (const r of p.runs) {
-        if (budget <= 0) return hit
-        if (r.field || !r.text) continue
-        re.lastIndex = 0
-        let n = 0
-        const next = r.text.replace(re, (m) => {
-          if (n >= budget) return m
-          n++
-          return replace
-        })
-        if (n > 0) {
-          r.text = next
-          count += n
-          budget -= n
-          hit = true
+        starts.push(joined.length)
+        joined += r.field ? '\uffff' : r.text
+      }
+      re.lastIndex = 0
+      const matches: Array<{ start: number; end: number }> = []
+      for (let m = re.exec(joined); m !== null && matches.length < budget; m = re.exec(joined)) {
+        matches.push({ start: m.index, end: m.index + m[0].length })
+        if (m[0] === '') re.lastIndex++
+      }
+      if (matches.length === 0) continue
+      // Back to front, so earlier offsets stay valid while later text is rewritten.
+      for (const { start, end } of [...matches].reverse()) {
+        const runAt = (pos: number) => {
+          let i = starts.length - 1
+          while (i > 0 && starts[i]! > pos) i--
+          return i
+        }
+        const first = runAt(start)
+        const last = runAt(end - 1)
+        for (let i = first; i <= last; i++) {
+          const r = p.runs[i]!
+          const from = Math.max(0, start - starts[i]!)
+          const to = Math.min(r.text.length, end - starts[i]!)
+          r.text = r.text.slice(0, from) + (i === first ? replace : '') + r.text.slice(to)
         }
       }
+      count += matches.length
+      budget -= matches.length
+      hit = true
+    }
     return hit
   }
 

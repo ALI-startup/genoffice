@@ -74,6 +74,21 @@ describe('replaceAllInDeck', () => {
     )
   })
 
+  it('a match spanning several runs lands in the first run and is cut from the rest', () => {
+    const deck = deckWith(
+      sp(
+        '<a:r><a:t>Hello </a:t></a:r><a:r><a:rPr b="1"/><a:t>big</a:t></a:r><a:r><a:t> world, hello</a:t></a:r>',
+      ),
+    )
+    const r = replaceAllInDeck(deck, 'lo big wor', 'X')
+    expect(r.count).toBe(1)
+    const runs = (deck.slides[0]!.elements[0] as TextElement).text!.paragraphs[0]!.runs
+    expect(runs.map((x) => x.text)).toEqual(['HelX', '', 'ld, hello'])
+    // Replacing all still counts every hit, inside and across runs.
+    expect(replaceAllInDeck(deck, 'l', '-').count).toBe(4)
+    expect(runs.map((x) => x.text)).toEqual(['He-X', '', '-d, he--o'])
+  })
+
   it('regex special characters match literally', () => {
     const deck = deckWith(sp('<a:r><a:t>1+1=2 (a.b)</a:t></a:r>'))
     expect(replaceAllInDeck(deck, '1+1', '2').count).toBe(1)
