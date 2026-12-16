@@ -112,7 +112,7 @@ export type PdfWindowPort = Pick<
   notifyDocumentChanged?: () => void
   /** Ask the host for the whole window, or to give it back. Absent without a host. */
   requestExpand?: () => void
-  /** Hand the host a menu item it owns, such as `close-editor`. Absent without a host. */
+  /** Hand the host a menu item it owns. Absent without a host. */
   requestHostAction?: (action: string) => void
 }
 

@@ -72,7 +72,7 @@ import { useShallowStable, useStableCallbacks } from './use-stable'
 import { FindPanel } from './components/FindPanel'
 import { Ribbon } from './components/Ribbon'
 import { computeFormatState } from './components/ribbon-format-state'
-import { IconClose, IconRedo, IconSave, IconUndo } from './components/icons'
+import { IconRedo, IconSave, IconUndo } from './components/icons'
 import {
   LinkInsertModal,
   insertImageFromDataUrl,
@@ -2684,15 +2684,6 @@ export function App() {
                       )}
                     </svg>
                   </button>
-                  {docsPlatform().window.requestHostAction !== null && (
-                    <button
-                      className="ribbon-tab"
-                      title="Close the editor pane"
-                      onClick={() => docsPlatform().window.requestHostAction?.('close-editor')}
-                    >
-                      <IconClose size={15} />
-                    </button>
-                  )}
                 </>
               ),
             }
