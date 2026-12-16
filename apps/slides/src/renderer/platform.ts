@@ -165,7 +165,7 @@ export type SlidesWindowPort = Pick<
   notifyDocumentChanged?: () => void
   /** Ask the host for the whole window, or to give it back. Absent without a host. */
   requestExpand?: () => void
-  /** Hand the host a menu item it owns, such as `close-editor`. Absent without a host. */
+  /** Hand the host a menu item it owns, such as `export-pdf`. Absent without a host. */
   requestHostAction?: (action: string) => void
   /** An AI action picked from the text selection menu; the host runs it. Absent without a host. */
   requestSelectionAction?: (
