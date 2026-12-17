@@ -71,12 +71,16 @@ const DOC_OPTS = {
 }
 
 /** Which items in the container are within the (expanded) viewport — shared lazy-render basis
-    for pages/thumbnails. Rebuild the observer when enabled flips (sidebar toggles unmount/remount the root) */
+    for pages/thumbnails. Rebuild the observer when enabled flips (sidebar toggles unmount/remount the root),
+    and when `resetKey` changes: opening another document remounts the whole viewer, and with the same
+    page count nothing else here would change, leaving the observer on the removed root and rows, so
+    the new pages were never reported visible and stayed blank. */
 function useVisibleSet(
   rootRef: RefObject<HTMLElement | null>,
   count: number,
   rootMargin: string,
-  enabled = true,
+  enabled: boolean,
+  resetKey: unknown,
 ): { visible: Set<number>; setItemRef: (idx: number) => (el: HTMLElement | null) => void } {
   const [visible, setVisible] = useState<Set<number>>(new Set())
   const itemRefs = useRef<(HTMLElement | null)[]>([])
@@ -99,7 +103,7 @@ function useVisibleSet(
     )
     for (const el of itemRefs.current) if (el) io.observe(el)
     return () => io.disconnect()
-  }, [rootRef, count, rootMargin, enabled])
+  }, [rootRef, count, rootMargin, enabled, resetKey])
   return {
     visible,
     setItemRef: (idx) => (el) => {
@@ -683,12 +687,15 @@ export default function App() {
     scrollRef,
     rows.length,
     '800px 0px',
+    true,
+    doc,
   )
   const { visible: visibleThumbs, setItemRef: setThumbRef } = useVisibleSet(
     thumbsRef,
     pageCount,
     '400px 0px',
     sidebar === 'thumbs',
+    doc,
   )
 
   const loadDoc = useCallback(async (ref: DocumentRef, previous: PDFDocumentProxy | null) => {
